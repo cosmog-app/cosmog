@@ -124,6 +124,8 @@
 .obj-name-cell {
   display: flex; align-items: center; gap: 6px;
   min-width: 0;
+  /* A squeezed Name column (preview open) clips instead of drawing over Type. */
+  overflow: hidden;
 }
 
 .obj-checkbox {
@@ -193,14 +195,33 @@
   display: flex; flex: 1; overflow: hidden; min-height: 0;
 }
 /* Keep file list clear of the absolute preview pane so rows under it stay clickable. */
+.browse-area {
+  /* Small windows: cap the pane so the list keeps room. % resolves against .browse-area for both uses. */
+  --preview-w: min(360px, 45%);
+}
 .browse-area.has-preview > .browse-view {
-  padding-right: 360px;
+  padding-right: var(--preview-w);
 }
 .browse-view {
   flex: 1; overflow: hidden;
   display: flex;
 }
 .browse-view.list { flex-direction: column; }
+
+/* Narrow list (preview open, small window): drop columns so Name keeps room. */
+@media (min-width: 769px) {
+  .browse-view.list { container-type: inline-size; }
+
+  @container (max-width: 820px) {
+    .col-header, .obj-row { grid-template-columns: minmax(0, 1fr) 100px 160px 130px 30px; }
+    .col-header > *:nth-child(2), .obj-type { display: none; }
+  }
+
+  @container (max-width: 620px) {
+    .col-header, .obj-row { grid-template-columns: minmax(0, 1fr) 90px 30px; }
+    .col-header > *:nth-child(4), .obj-date, .obj-actions { display: none; }
+  }
+}
 
 /* ── encryption identity banner ─────────────────────────────────────────── */
 .enc-identity-banner {
