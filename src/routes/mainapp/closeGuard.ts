@@ -1,5 +1,7 @@
 import { createEffect, onCleanup } from "solid-js";
 import { appCloseQuits } from "../../api/folderUpload";
+import { appSetQuitGuard } from "../../api/plugins";
+import { nwQuitBackground } from "../../api/nightWatcher";
 import { movingFolderJobs } from "../../state/folderJobs";
 import { closeDocForQuit, openDoc } from "../../state/plugins";
 import { confirmDialog } from "../../state/confirm";
@@ -27,8 +29,9 @@ export function useCloseGuard() {
     const quits = await appCloseQuits().catch(() => null);
     // Keep-alive: Rust already hid the window.
     if (quits === false) return false;
-    // Unknown state or nothing running: behave as without the guard.
-    if (quits === null || !needed()) return true;
+    if (!needed()) return true;
+    // Unknown state: behave as without the guard, except that unsaved edits still get asked about.
+    if (quits === null && !openDoc()) return true;
     if (movingFolderJobs().length > 0) {
       const ok = await confirmDialog({
         title: t("folderUpload.close.title"),
@@ -79,4 +82,19 @@ export function useCloseGuard() {
 
   createEffect(sync);
   onCleanup(() => { if (unlisten) release(unlisten); unlisten = null; });
+
+  // Tray Quit skips the window's close, so Rust asks here first while a document is open.
+  createEffect(() => { void appSetQuitGuard(openDoc() !== null).catch(() => {}); });
+  let unlistenQuit: (() => void) | null = null;
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen("app-quit-requested", async () => {
+      if (asking) return;
+      asking = true;
+      try {
+        if (await closeDocForQuit().catch(() => false)) await nwQuitBackground();
+      } finally { asking = false; }
+    }))
+    .then((fn) => { unlistenQuit = fn; })
+    .catch(() => {});
+  onCleanup(() => { if (unlistenQuit) release(unlistenQuit); });
 }

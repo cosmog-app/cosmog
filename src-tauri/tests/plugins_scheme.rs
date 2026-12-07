@@ -41,6 +41,17 @@ async fn serves_entry_with_csp_and_mime() {
     assert_eq!(js.headers()[header::CONTENT_TYPE], "text/javascript; charset=utf-8");
 }
 
+#[tokio::test]
+async fn svg_documents_run_no_scripts() {
+    let (_db, reg, _td) = setup().await;
+    let dir = reg.root().join("hello/0.1.0");
+    std::fs::write(dir.join("x.svg"), br#"<svg xmlns="http://www.w3.org/2000/svg"><script href="main.js"/></svg>"#).unwrap();
+    let resp = serve(reg.root(), &reg, &req(Method::GET, "/hello/0.1.0/x.svg")).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let csp = resp.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(csp.contains("script-src 'none'") && csp.contains("connect-src 'none'"), "{csp}");
+}
+
 #[test]
 fn csp_blocks_network_and_framing() {
     for d in ["connect-src 'none'", "frame-src 'none'", "object-src 'none'", "form-action 'none'", "default-src 'none'"] {
@@ -135,7 +146,10 @@ fn mime_table() {
 fn lockdown_runs_before_any_plugin_script() {
     let tag = r#"<script src="/__cosmog/lockdown.js"></script>"#;
     let out = String::from_utf8(inject_lockdown(b"<!doctype html><HTML><Head lang=x><script src=a.js></script></head>")).unwrap();
-    assert_eq!(out, format!("<!doctype html><HTML><Head lang=x>{tag}<script src=a.js></script></head>"));
+    assert_eq!(out, format!("<!doctype html>{tag}<HTML><Head lang=x><script src=a.js></script></head>"));
+    // A script placed ahead of <head> still runs after the lockdown.
+    let out = String::from_utf8(inject_lockdown(b"\n<!DOCTYPE html>\n<script src=evil.js></script><head></head>")).unwrap();
+    assert_eq!(out, format!("\n<!DOCTYPE html>{tag}\n<script src=evil.js></script><head></head>"));
     // No <head>: still first.
     let out = String::from_utf8(inject_lockdown(b"<script src=a.js></script>")).unwrap();
     assert!(out.starts_with(tag));

@@ -84,9 +84,13 @@ pub fn mime_for(path: &Path) -> &'static str {
 }
 
 fn base(status: StatusCode) -> tauri::http::response::Builder {
+    base_csp(status, PLUGIN_CSP)
+}
+
+fn base_csp(status: StatusCode, csp: &str) -> tauri::http::response::Builder {
     Response::builder()
         .status(status)
-        .header(header::CONTENT_SECURITY_POLICY, PLUGIN_CSP)
+        .header(header::CONTENT_SECURITY_POLICY, csp)
         .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
         .header(header::REFERRER_POLICY, "no-referrer")
         // DNS prefetch is outside CSP and would leak names a plugin puts in links.
@@ -103,20 +107,34 @@ fn status_only(status: StatusCode) -> Response<Vec<u8>> {
         .unwrap_or_else(|_| Response::new(Vec::new()))
 }
 
-/// Puts the lockdown script first in the page, so it runs before any plugin script.
+/// Puts the lockdown script first in the page, so it runs before any plugin script, even one
+/// placed ahead of `<head>`. Only a leading doctype stays in front (a script before it would
+/// switch the page to quirks mode); the parser moves the tag into `<head>` itself.
 pub fn inject_lockdown(html: &[u8]) -> Vec<u8> {
     let tag = format!("<script src=\"{LOCKDOWN_PATH}\"></script>");
-    let lower = html.to_ascii_lowercase();
-    let at = lower
-        .windows(5)
-        .position(|w| w == b"<head")
-        .and_then(|i| lower[i..].iter().position(|&b| b == b'>').map(|j| i + j + 1))
-        .unwrap_or(0);
+    let bom = if html.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
+    let lead = bom + html[bom..].iter().take_while(|b| b.is_ascii_whitespace()).count();
+    let rest = &html[lead..];
+    let at = if rest.len() >= 9 && rest[..9].eq_ignore_ascii_case(b"<!doctype") {
+        rest.iter().position(|&b| b == b'>').map_or(bom, |j| lead + j + 1)
+    } else {
+        bom
+    };
     let mut out = Vec::with_capacity(html.len() + tag.len());
     out.extend_from_slice(&html[..at]);
     out.extend_from_slice(tag.as_bytes());
     out.extend_from_slice(&html[at..]);
     out
+}
+
+/// SVG and XML are documents too: opened in the frame they could run package scripts without
+/// the lockdown, so they get no scripts at all. As images they never run scripts anyway.
+fn csp_for(mime: &str) -> std::borrow::Cow<'static, str> {
+    if mime.starts_with("image/svg") || mime.contains("xml") {
+        PLUGIN_CSP.replacen("script-src 'self' cosmog-plugin: http://cosmog-plugin.localhost 'wasm-unsafe-eval'", "script-src 'none'", 1).into()
+    } else {
+        PLUGIN_CSP.into()
+    }
 }
 
 pub async fn serve(root: &Path, registry: &PluginRegistry, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
@@ -151,7 +169,7 @@ pub async fn serve(root: &Path, registry: &PluginRegistry, req: &Request<Vec<u8>
     };
     let mime = mime_for(&path);
     let body = if mime.starts_with("text/html") && !head { inject_lockdown(&body) } else { body };
-    base(StatusCode::OK)
+    base_csp(StatusCode::OK, &csp_for(mime))
         .header(header::CONTENT_TYPE, mime)
         .body(body)
         .unwrap_or_else(|_| status_only(StatusCode::INTERNAL_SERVER_ERROR))

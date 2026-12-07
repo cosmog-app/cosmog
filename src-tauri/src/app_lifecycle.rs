@@ -15,6 +15,15 @@ static MCP_ENABLED: AtomicBool = AtomicBool::new(false);
 /// Set by explicit quit (tray Quit / FE quit command); makes the close-guard stand down.
 static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
+/// Set by the frontend while a plugin document is open: tray Quit then asks it first.
+static QUIT_GUARD: AtomicBool = AtomicBool::new(false);
+
+/// Event asking the frontend to run its Save / Don't save prompt, then call `nw_quit_background`.
+pub const QUIT_REQUESTED_EVENT: &str = "app-quit-requested";
+
+pub fn set_quit_guard(on: bool) {
+    QUIT_GUARD.store(on, Ordering::SeqCst);
+}
 
 /// Held so the TrayIcon is never dropped (dropping removes the tray); built once, reused.
 static TRAY: Mutex<Option<TrayIcon>> = Mutex::new(None);
@@ -132,6 +141,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show_main(app),
             "quit" => {
+                // An open document may hold unsaved edits: the window asks, then quits itself.
+                if QUIT_GUARD.load(Ordering::SeqCst) {
+                    use tauri::Emitter;
+                    show_main(app);
+                    if app.emit(QUIT_REQUESTED_EVENT, ()).is_ok() {
+                        return;
+                    }
+                }
                 request_quit();
                 app.exit(0);
             }

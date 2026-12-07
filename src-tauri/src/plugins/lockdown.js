@@ -35,18 +35,30 @@
     }
   };
 
+  // Frames the parser inserts (markup in the page itself) pass no hooked call. The parser runs a
+  // microtask checkpoint before each script it executes, so this observer locks them first.
+  const watch = (w) => {
+    try {
+      new w.MutationObserver(() => lockFrames(top)).observe(w.document, { childList: true, subtree: true });
+    } catch { /* no document yet: the hooks still cover script insertions */ }
+  };
+
   // Each frame is its own realm with its own DOM prototypes, so the hooks go into every one.
   function lock(w) {
     if (locked.has(w)) return;
     locked.add(w);
     strip(w);
+    watch(w);
     const P = (n) => w[n]?.prototype;
     for (const [o, names] of [
       [P("Node"), ["appendChild", "insertBefore", "replaceChild"]],
+      [P("Element"), ["moveBefore"]],
       [P("Element"), ["append", "prepend", "before", "after", "replaceWith", "replaceChildren",
         "insertAdjacentElement", "insertAdjacentHTML", "innerHTML", "outerHTML", "setHTMLUnsafe", "setHTML"]],
       [P("CharacterData"), ["before", "after", "replaceWith"]],
-      [P("Document"), ["write", "writeln", "append", "prepend", "replaceChildren"]],
+      [P("DocumentType"), ["before", "after", "replaceWith"]],
+      // execCommand("insertHTML") in designMode and the body setter insert without a Node call.
+      [P("Document"), ["write", "writeln", "append", "prepend", "replaceChildren", "execCommand", "body"]],
       [P("DocumentFragment"), ["append", "prepend", "replaceChildren"]],
       [P("Range"), ["insertNode", "surroundContents"]],
       [P("ShadowRoot"), ["innerHTML", "setHTMLUnsafe", "setHTML"]],

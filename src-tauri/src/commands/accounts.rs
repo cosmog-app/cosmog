@@ -237,7 +237,7 @@ pub async fn update_account(
 
 #[tracing::instrument(skip_all, err)]
 #[tauri::command]
-pub async fn delete_account(state: State<'_, AppState>, id: String) -> AppResult<()> {
+pub async fn delete_account(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
     // Folder jobs first: their cancel aborts the multipart uploads the cascade would orphan.
     crate::folder_upload::cancel_jobs_for(&*state, &id, None).await;
     // Cancel active transfers first so workers stop before the DB rows are
@@ -257,6 +257,7 @@ pub async fn delete_account(state: State<'_, AppState>, id: String) -> AppResult
         });
     state.db.delete_account(&id).await?;
     delete_account_secrets(id.clone(), enc_buckets).await;
+    crate::commands::plugin_docs::purge_drafts(&app, &id, None).await;
     state.invalidate(&id);
     Ok(())
 }

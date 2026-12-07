@@ -36,6 +36,7 @@ export const ERROR_CODES = [
   "decryption_failed",
   "archived",
   "folder_too_many_files",
+  "plugin_permissions_changed",
   "folder_source_unavailable",
   "folder_job_exists",
   "folder_encryption_changed",

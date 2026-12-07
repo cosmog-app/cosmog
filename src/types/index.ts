@@ -452,6 +452,8 @@ export interface InstalledPlugin {
   compatible: boolean;
   /** Manifest icon as a data: URI. */
   icon?: string | null;
+  /** Store version kept on disk for rollback. */
+  prev_version?: string | null;
 }
 
 /** Host <-> plugin protocol v1. Envelope field `cosmog` is the protocol version. */
@@ -464,6 +466,9 @@ export type PluginToastKind = "info" | "success" | "error";
 
 export interface PluginDocMeta { etag: string | null; contentType: string | null; lastModified: number | null }
 export interface PluginDraftMeta { baseEtag: string | null; savedAt: number; encrypted: boolean }
+/** An unsaved plugin draft in the bucket being browsed. */
+export interface PluginDraftEntry { pluginId: string; key: string; savedAt: number }
+export interface PluginClipboard { text: string | null; png: ArrayBuffer | null }
 
 /** Where a document lives. */
 export interface PluginDocRef { accountId: string; bucket: string; key: string }

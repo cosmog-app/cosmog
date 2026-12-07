@@ -2,7 +2,7 @@
 // iframe we created (`event.source`), never an id inside the message.
 
 import type {
-  InstalledPlugin, PluginDocLoad, PluginDocSerialized, PluginReply, PluginToastKind,
+  InstalledPlugin, PluginClipboard, PluginDocLoad, PluginDocSerialized, PluginReply, PluginToastKind,
 } from "../types";
 import { isAndroid, realOs } from "../utils/platform";
 
@@ -14,6 +14,12 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const BOOT_TIMEOUT_MS = 20_000;
 const TOAST_MIN_GAP_MS = 2_000;
 const TOAST_MAX_CHARS = 200;
+// A save is a full upload; a looping plugin must not turn into back-to-back PUTs.
+const SAVE_MIN_GAP_MS = 1_000;
+const CLIPBOARD_MIN_GAP_MS = 250;
+export const MAX_CLIPBOARD_TEXT = 10 * 1024 * 1024;
+export const MAX_CLIPBOARD_PNG = 32 * 1024 * 1024;
+const MAX_PREVIEW_BYTES = 1024 * 1024;
 
 // Windows (WebView2) and Android serve custom schemes as http://<scheme>.localhost.
 const ORIGIN = realOs === "windows" || isAndroid ? "http://cosmog-plugin.localhost" : "cosmog-plugin://localhost";
@@ -30,6 +36,9 @@ export interface BrokerEvents {
   onToast?: (kind: PluginToastKind, text: string) => void;
   /** Protocol violation or unsupported plugin; the frame should be torn down. */
   onFault?: (reason: string) => void;
+  /** Host clipboard, asked for only while the frame has focus. Absent: the plugin gets `unsupported`. */
+  onClipboardRead?: () => Promise<PluginClipboard>;
+  onClipboardWrite?: (data: { text: string | null; png: ArrayBuffer | null }) => Promise<void>;
 }
 
 export interface Broker {
@@ -41,6 +50,8 @@ export interface Broker {
   saved(): void;
   /** Pinch caught by the host (Linux), in frame coordinates; the plugin replays it as Ctrl+wheel. */
   pinch(x: number, y: number, deltaY: number): void;
+  /** Small PNG of the document, or null when the plugin has none. */
+  exportPreview(): Promise<ArrayBuffer | null>;
   dispose(): void;
 }
 
@@ -56,6 +67,8 @@ export function createBroker(frame: HTMLIFrameElement, ev: BrokerEvents): Broker
   let seq = 0;
   let disposed = false;
   let lastToast = 0;
+  let lastSave = 0;
+  let lastClipboard = 0;
   const pending = new Map<string, Pending>();
   let markReady!: (v: number) => void;
   let failReady!: (e: Error) => void;
@@ -115,8 +128,16 @@ export function createBroker(frame: HTMLIFrameElement, ev: BrokerEvents): Broker
       case "doc.dirty":
         ev.onDirty?.(params.dirty === true);
         return;
-      case "shell.save":
+      case "shell.save": {
+        const now = Date.now();
+        if (now - lastSave < SAVE_MIN_GAP_MS) return;
+        lastSave = now;
         ev.onSave?.();
+        return;
+      }
+      case "clipboard.read":
+      case "clipboard.write":
+        if (typeof m.id === "string") void answerClipboard(m.id, m.method, params);
         return;
       case "ui.toast": {
         const now = Date.now();
@@ -135,6 +156,42 @@ export function createBroker(frame: HTMLIFrameElement, ev: BrokerEvents): Broker
     }
   };
   window.addEventListener("message", onMessage);
+
+  const replyError = (id: string, code: string, message: string) => post({ id, error: { code, message } });
+
+  // The plugin can't prove a user pressed a key, so the host only answers while its frame has
+  // focus (the user is working in it), and no faster than a person pastes.
+  async function answerClipboard(id: string, method: string, params: Record<string, unknown>) {
+    const read = method === "clipboard.read";
+    const handler = read ? ev.onClipboardRead : ev.onClipboardWrite;
+    if (!started || !handler) return replyError(id, "unsupported", "clipboard is not available");
+    if (!document.hasFocus() || document.activeElement !== frame) {
+      return replyError(id, "not_focused", "the plugin is not focused");
+    }
+    const now = Date.now();
+    if (now - lastClipboard < CLIPBOARD_MIN_GAP_MS) return replyError(id, "rate_limited", "too many clipboard calls");
+    lastClipboard = now;
+    try {
+      if (read) {
+        const out = await ev.onClipboardRead!();
+        if (disposed) return;
+        const text = out.text !== null && out.text.length <= MAX_CLIPBOARD_TEXT ? out.text : null;
+        const png = out.png && out.png.byteLength <= MAX_CLIPBOARD_PNG ? out.png : null;
+        post({ id, result: { text, png } }, png ? [png] : []);
+      } else {
+        const text = typeof params.text === "string" ? params.text : null;
+        const png = params.png instanceof ArrayBuffer ? params.png : null;
+        if (text === null && png === null) return replyError(id, "bad_request", "nothing to write");
+        if ((text?.length ?? 0) > MAX_CLIPBOARD_TEXT || (png?.byteLength ?? 0) > MAX_CLIPBOARD_PNG) {
+          return replyError(id, "too_large", "clipboard data too large");
+        }
+        await ev.onClipboardWrite!({ text, png });
+        if (!disposed) post({ id, result: null });
+      }
+    } catch (e) {
+      if (!disposed) replyError(id, "clipboard_failed", String((e as Error)?.message ?? e));
+    }
+  }
 
   const request = async <T>(method: string, params: unknown, transfer: Transferable[] = [], timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> => {
     await ready;
@@ -170,6 +227,11 @@ export function createBroker(frame: HTMLIFrameElement, ev: BrokerEvents): Broker
     },
     pinch(x, y, deltaY) {
       if (!disposed) post({ method: "ui.pinch", params: { x, y, deltaY } });
+    },
+    async exportPreview() {
+      const r = await request<{ png?: unknown }>("doc.exportPreview", {}).catch(() => null);
+      if (!isObj(r) || !(r.png instanceof ArrayBuffer) || r.png.byteLength > MAX_PREVIEW_BYTES) return null;
+      return r.png;
     },
     dispose() {
       disposed = true;

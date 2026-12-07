@@ -1,6 +1,8 @@
 # Plugin System: Implementation Plan
 
-Status: Phase 1 runtime built 2026-11-18; manual sandbox matrix pending. First plugin: Excalidraw (desktop only).
+Status: Phases 1 to 3 built; Phase 4 (thumbnails, version history, drafts in the browser, i18n, clipboard
+bridge, rollback) built 2026-11-27. Open: the Windows and macOS rows of the sandbox matrix. First plugin:
+Excalidraw (desktop only).
 
 ## Goal
 
@@ -22,7 +24,7 @@ bucket, from the bucket browser, the way images open in the image editor.
 | Open with | Preview pane button and right-click "Open in <plugin>"; New File lists plugin file types. One document at a time |
 | Saving | Manual (Ctrl+S / Save). Local draft kept until saved. Unsaved-changes guard on close |
 | Images | Embedded base64 in the `.excalidraw` JSON (portable to excalidraw.com) |
-| Updates | Badge + user clicks update. Permission increases shown first. Previous version kept for rollback |
+| Updates | Automatic by default (a pref). An update that asks for new permissions never installs on its own; a manual Update shows them first. Previous version kept for rollback |
 | Registry | Separate GitHub repo `cosmog-plugins`: `index.json` on main, zips as release assets |
 | Sources | Plugin SDK and plugin sources live in `cosmog-plugins`, with CI that builds, signs and releases |
 | New Rust deps | Phase 3 adds only `zip`. Download, SHA-256 and ed25519 use hyper + rustls + aws-lc-rs, already built for the S3 client |
@@ -57,18 +59,28 @@ opened in it.
    Tauri 2.12.0.
 2. **Sandboxed, opaque origin.** `sandbox="allow-scripts"` without `allow-same-origin`: no parent DOM, no
    cookies, no shared storage, no top navigation, no popups, no forms.
-3. **Strict CSP response header** on every plugin file, set by the scheme handler:
-   `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline';
-   img-src 'self' data: blob:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none';
-   frame-src 'none'; form-action 'none'; base-uri 'none'`, plus `X-DNS-Prefetch-Control: off`.
-   CSP does not cover WebRTC, so the scheme injects `plugins/lockdown.js` as the first script of every
-   plugin page: it removes the `RTC*` constructors from the window and from every same-origin child
-   frame (it re-locks frames after each DOM insertion API, since `window[n]` can't be intercepted).
-   WebKitGTK ships with WebRTC off; WebView2 and WKWebView rely on the lockdown. No network, so no
-   exfiltration.
+3. **Strict CSP response header** on every plugin file, set by the scheme handler (`PLUGIN_CSP` in
+   `scheme.rs`): `default-src 'none'`, scripts, styles, images, fonts and workers only from the plugin
+   scheme (`'self'` plus the explicit scheme origins, since an opaque origin may not match `'self'`
+   everywhere) and `data:`/`blob:` where needed, `'wasm-unsafe-eval'`, `connect-src 'none'`,
+   `frame-src 'none'`, `object-src 'none'`, `form-action 'none'`, `base-uri 'none'`, plus
+   `X-DNS-Prefetch-Control: off`. SVG and XML files get `script-src 'none'`: opened as a document in
+   the frame they would otherwise run package scripts without the lockdown.
+   CSP does not cover WebRTC, so the scheme injects `plugins/lockdown.js` as the very first thing in
+   every plugin page (only a doctype stays ahead of it): it removes the `RTC*` constructors from the
+   window and from every same-origin child frame. It re-locks frames after each DOM insertion API
+   (including `execCommand`, the `DocumentType` and `body` setters), since `window[n]` can't be
+   intercepted, and a `MutationObserver` catches frames the parser inserts (the parser runs a
+   microtask checkpoint before each script). WebKitGTK ships with WebRTC off; WebView2 and WKWebView
+   rely on the lockdown. No network, so no exfiltration.
 4. **Sender identity from the frame.** The broker maps `event.source` to the iframe it created. It never
    trusts an id or plugin name inside the message.
 5. **Narrow protocol.** Only the messages listed below. Unknown methods are rejected. Payload size capped.
+   `shell.save` at most once a second; a save of unchanged content is a no-op.
+8. **Clipboard through the host only.** The frame has no `allow=` clipboard grant. The host answers
+   `clipboard.read`/`clipboard.write` only while its frame is the focused element of a focused window,
+   at most every 250 ms, text up to 10 MB and PNG up to 32 MB. The plugin can't prove a key press, so
+   focus is the gate: a plugin the user is not working in can't read the clipboard.
 6. **Signed packages.** See "Packaging and signing".
 7. **Drafts of encrypted buckets are encrypted at rest** with the bucket's age recipient, so a draft is
    never a plaintext copy of an encrypted object.
@@ -147,7 +159,13 @@ Validation (Rust, `plugins/manifest.rs`):
   before the signature passes.
 - No downgrades: a store install is only replaced by the same or a newer version (old releases stay
   validly signed forever). A dev copy is always replaced. The outgoing store version is kept on disk
-  (`prev_version`) for a later rollback; older ones are deleted. Rollback UI is not built yet.
+  (`prev_version`) for a rollback; older ones are deleted. Rollback (`plugin_rollback`, the plugin page)
+  swaps to the kept version and keeps the one it leaves, so the user can update forward again;
+  auto-update then skips the version rolled back from (pref `plugins.skipUpdate`), a newer one still
+  installs. The kept copy was verified when installed; the row's `key_id`/`sha256` are cleared.
+- Version floor: the highest version ever installed from the store per plugin
+  (`plugin_version_floor`, migration 26) outlives uninstall, so a fresh install or reinstall can't be
+  steered to an older signed release either. A yanked release needs a newer one published over it.
 
 ## Registry
 
@@ -186,7 +204,8 @@ release workflow (`scripts/update-index.mjs`). One entry per plugin, latest vers
 ```
 
 - The index itself is unsigned; it is display data plus a pointer. Worst case, a tampered index hides
-  a plugin or an update; it cannot install anything unsigned or older.
+  a plugin or an update; it cannot install anything unsigned or older than what was installed before
+  (the version floor), and permissions are judged on the signed manifest, never the index.
 - Unknown fields are ignored (newer catalogs keep working). A `schema` other than 1 is an error that
   asks for a newer app. Entries with a bad id, version or non-https download are skipped; icons that
   are not a PNG/SVG `data:` URI and links that are not https are dropped.
@@ -194,7 +213,9 @@ release workflow (`scripts/update-index.mjs`). One entry per plugin, latest vers
 - Fetched by Rust (`plugin_store_list`) when the Plugins view opens (the last copy is cached in
   localStorage for display), and by auto-update (`src/state/pluginUpdates.ts`, on by default, a pref):
   30 s after start, then every 6 h, it updates store installs that have a newer compatible version,
-  skipping a plugin whose document is open. `plugin_install(id)` re-fetches
+  skipping a plugin whose document is open. It calls `plugin_install(id, allowNewPermissions=false)`:
+  an update whose signed manifest asks for permissions the installed one lacks fails with
+  `plugin_permissions_changed` and waits for a manual Update, which lists them first. `plugin_install(id)` re-fetches
   the catalog itself, so the frontend cannot point an install at another package. Progress events:
   `plugin-install-progress { id, done, total }`, at most one per percent.
 
@@ -209,13 +230,15 @@ Envelope: `{ "cosmog": 1, "id": "<n>", "method": "<name>", "params": {...} }`, r
 | plugin -> host | `ready` `{ apiVersion }` | Plugin booted. Host refuses an unsupported version |
 | host -> plugin | `doc.load` `{ name, mime, bytes, readOnly }` | Show this document |
 | host -> plugin | `doc.serialize` -> `{ bytes }` | Return current content |
-| host -> plugin | `doc.exportPreview` -> `{ png }` | Optional thumbnail |
+| host -> plugin | `doc.exportPreview` -> `{ png }` | Optional thumbnail, asked after each save (max 1 MB) |
 | host -> plugin | `ui.theme` `{ mode: "light" \| "dark" }` | Theme changed |
 | host -> plugin | `doc.saved` | The last `doc.serialize` result is stored; move the dirty baseline there. The host never serializes between a save's serialize and this event |
 | host -> plugin | `ui.pinch` | `{x, y, deltaY}` in frame px. Linux only: Rust (`src-tauri/src/pinch_linux.rs`) swallows touchpad pinches, which WebKitGTK would turn into whole-page zoom, and the host forwards them (`src/utils/pinch.ts`). The SDK replays each as a Ctrl+wheel event at that point, like browsers report a trackpad pinch |
 | plugin -> host | `doc.dirty` `{ dirty }` | Content changed since last load/save |
 | plugin -> host | `shell.save` | User pressed Ctrl+S inside the iframe (keys do not bubble to the host) |
 | plugin -> host | `ui.toast` `{ kind, text }` | Short message, rate limited |
+| plugin -> host | `clipboard.read` -> `{ text, png }` | Host clipboard (request with `id`). Answered only while the frame is focused; otherwise an error (`not_focused`, `rate_limited`, `unsupported`) |
+| plugin -> host | `clipboard.write` `{ text?, png? }` -> `null` | Put text or a PNG on the host clipboard (an image wins when both are given) |
 
 The SDK (`@cosmog/plugin-sdk` in `cosmog-plugins`) wraps this in a typed client:
 `onLoad`, `onSerialize`, `onExportPreview`, `onSaved`, `setDirty`, `requestSave`, `onTheme`, `toast`. The app
@@ -225,7 +248,7 @@ keeps its own copy of the protocol types in `src/types/index.ts`; `apiVersion` k
 
 | File | Purpose |
 | --- | --- |
-| `mod.rs` | `PluginRegistry` (managed by Tauri on its own, not on `AppState`, so the scheme can serve before `AppState` exists): installed plugins, platform filter, load at startup |
+| `mod.rs` | `PluginRegistry` (managed by Tauri on its own, not on `AppState`, so the scheme can serve before `AppState` exists): installed plugins, platform filter, load at startup, drafts and thumbnail roots |
 | `dev.rs` | Load unpacked from a folder (staging dir, no symlinks, size caps), remove |
 | `manifest.rs` | Parse + validate manifest |
 | `scheme.rs` | `cosmog-plugin` async URI scheme: path resolution, traversal guard, MIME, CSP header |
@@ -237,11 +260,15 @@ keeps its own copy of the protocol types in `src/types/index.ts`; `apiVersion` k
 
 Commands (`commands/plugins.rs`, all `#[tracing::instrument(skip_all, err)]`):
 
-- Phase 1: `plugin_list`, `plugin_dev_load(path)` (debug builds only), `plugin_remove`, `plugin_set_enabled`.
+- Phase 1: `plugin_list`, `plugin_dev_load(path)` (debug builds only), `plugin_remove`, `plugin_set_enabled`
+  (no UI since migration 25; kept for a future switch).
 - Phase 2: `plugin_doc_read(account, bucket, key)` -> raw bytes + etag (`tauri::ipc::Response`, no JSON number arrays),
   `plugin_doc_write(account, bucket, key, mime, if_match)` with a raw request body -> new etag,
   `plugin_template`, `plugin_draft_get/put/clear`.
-- Phase 3 (`commands/plugin_store.rs`, desktop): `plugin_store_list`, `plugin_install(id)` (install and update). Rollback later.
+- Phase 4: `plugin_draft_list(account, bucket)` (browser marker), `plugin_draft_count(plugin)` (uninstall
+  warning), `plugin_thumb_put/get` (local preview cache), `app_set_quit_guard` (tray Quit asks first).
+- Phase 3 (`commands/plugin_store.rs`, desktop): `plugin_store_list`, `plugin_install(id, allowNewPermissions)`
+  (install and update), `plugin_rollback(id)`.
 
 Store change for conflicts (built 2026-11-20): a new `ObjectStore::put_object_bytes_if(.., PutCond)`
 returns the new etag. `PutCond { if_match, if_none_match }`. `412 Precondition Failed` maps to the
@@ -266,20 +293,46 @@ Migrations (append-only):
   No path column: the dir is always `<app_data>/plugins/<id>/<version>/`, so a restored DB on another
   machine never points at a stale absolute path. A row whose files are missing is listed as incompatible.
 - Migration 24 drops `plugin_workspaces`, a table from an unreleased build of this branch (workspaces were removed).
+- Migration 25 enables every plugin (the enable switch left the UI).
+- Migration 26: `plugin_version_floor(id PK, version)`, seeded from current store installs.
 
-Files on disk: `<app_data>/plugins/<id>/<version>/`, drafts in `<app_data>/plugin_drafts/<id>/<hash>.bin`.
+Files on disk: `<app_data>/plugins/<id>/<version>/`; drafts in `<app_data>/plugin_drafts/<id>/<hash>.json`
+plus `<hash>.<uuid>.bin`; thumbnails the same way under `<app_data>/plugin_thumbs/`.
+
+### Drafts
+
+- One draft per (plugin, account, bucket, key); the file name is a blake3 hash of the location. The
+  meta records the location (`accountId`, `bucket`, `key`) so the browser can mark files; object keys
+  are already in the local cache in plain text, so this reveals nothing new. Drafts from older builds
+  have no location: they still restore, but get no marker.
+- Each write puts the body under a fresh `<hash>.<uuid>.bin` and then swaps the meta; the old body is
+  removed only after that. A failed write leaves the previous draft whole. Encrypted buckets seal the
+  body to the bucket's recipient.
+- The editor writes a draft every 5 s while dirty, and at once when the window is hidden or a save is
+  refused for lack of write access.
+- A draft is deleted only when the user saves, chooses Discard (restore prompt or close prompt), or
+  closes a document undone back to its saved state. Dismissing the restore prompt, a draft that can't be
+  opened right now (locked keychain), and closing before the document finished loading all keep it, and
+  that session never overwrites it.
+- Retention: no expiry. Drafts go with their account or bucket (deleted in Cosmog), and with the plugin
+  on uninstall, which says how many first.
+- Read-only buckets: there is no up-front probe. A save refused with `access_denied` keeps the edits as
+  a draft and says so.
 
 ## Frontend
 
 | Path | Purpose |
 | --- | --- |
 | `src/routes/Plugins.tsx` + `src/routes/plugins/` | One list from the cached catalog plus installs: Install, Update, Uninstall |
-| `src/plugins/broker.ts` | One broker per iframe: frame identity, request ids, timeouts, size caps |
+| `src/plugins/broker.ts` | One broker per iframe: frame identity, request ids, timeouts, size caps, save throttle, clipboard gate |
+| `src/plugins/clipboard.ts` | Host clipboard (`tauri-plugin-clipboard-manager`): text, and images as PNG |
+| `src/state/pluginDrafts.ts` + `src/routes/browse/DraftBadge.tsx` | Which files in the browsed bucket hold a draft; the "Unsaved" marker on their rows |
+| `src/routes/browse/preview/PluginThumb.tsx` | Preview pane thumbnail for the exact stored version |
 | `src/plugins/PluginFrame.tsx` | Creates the sandboxed iframe, wires the broker |
 | `src/plugins/PluginEditor.tsx` | Full-window editor for one document: Save, close guard, draft restore, conflict dialog |
 | `src/plugins/shell/docTab.ts` | Document controller: read, conditional save, drafts, conflict resolution |
 | `src/api/plugins.ts` | Thin `invoke()` wrappers |
-| `src/styles/plugins.css`, `plugin-editor.css` | Plugin UI styles |
+| `src/styles/plugins.css`, `plugin-editor.css`, `plugin-drafts.css` | Plugin UI styles |
 
 - `View` gains `"plugins"` (manage installed plugins). Sidebar entry is `desktopOnly` while no mobile plugin exists.
 - The editor is mounted by `MainApp` from `openDoc` in `src/state/plugins.ts`, over every view.
@@ -287,8 +340,16 @@ Files on disk: `<app_data>/plugins/<id>/<version>/`, drafts in `<app_data>/plugi
   while a plugin document is open: it runs the editor's own close (Save / Don't save / Cancel). Close
   checks the plugin's dirty flag and also compares a SHA-256 of a fresh serialize with the loaded/saved
   one, so a missed dirty message can't lose work. App-wide plugin state is `src/state/plugins.ts`.
+- Tray Quit (background mode) skips the window close, so while a document is open the frontend arms
+  `app_set_quit_guard`: Rust then shows the window and emits `app-quit-requested`, the frontend runs the
+  same Save / Don't save prompt and quits through `nw_quit_background`. If the close guard can't tell
+  whether closing quits, an open document is still asked about.
 - Bucket browser: objects matching a plugin `fileTypes.ext` get "Open in <plugin>" (preview pane and
-  right-click). New File lists plugin file types, writes the plugin `template` and opens it.
+  right-click), or "Resume unsaved changes in <plugin>" when a draft exists; such rows show an
+  "Unsaved" marker in list and column view. The preview pane shows the local thumbnail of the stored
+  version, if this device saved it. New File lists plugin file types, writes the plugin `template` and opens it.
+- The editor bar has a Version history button (the browser's modal). A restore reloads the document
+  when it has no edits; with edits, the next save meets the restored version as a conflict.
 - App CSP (`tauri.conf.json`) adds `frame-src cosmog-plugin: http://cosmog-plugin.localhost`.
 
 ## Excalidraw plugin (`cosmog-plugins/plugins/excalidraw`)
@@ -341,7 +402,7 @@ dependencies.
    prefix, no symlink escape. Set MIME, the plugin CSP header, `X-Content-Type-Options: nosniff`,
    `Access-Control-Allow-Origin: *` (opaque origin loads fonts and workers as cross-origin). 404 for
    disabled or unknown plugins.
-4. `plugins/mod.rs`: `PluginRegistry` on `AppState`, loads enabled plugins at startup, skips platform
+4. `plugins/mod.rs`: `PluginRegistry` (managed by Tauri, not on `AppState`), loads enabled plugins at startup, skips platform
    mismatches with a log line.
 5. Commands: `plugin_list`, `plugin_dev_load` (`cfg(debug_assertions)`), `plugin_remove`,
    `plugin_set_enabled`. Dev load copies the folder into `<app_data>/plugins/<id>/<version>/`.
@@ -404,7 +465,10 @@ dependencies.
   adds it to the tags it emits; the SDK build must keep it.
 - Workers from a URL never start (a worker script must be same-origin, and `null` matches nothing).
   Bundle workers inline as `blob:` (Vite `?worker&inline`). `worker-src` allows `blob:`.
-- Clipboard API is denied inside the frame. Copy/paste needs a host bridge (protocol addition, Phase 2).
+- Clipboard API is denied inside the frame. Copy/paste goes through the host (`clipboard.*`); the SDK's
+  `installClipboardBridge()` replaces `navigator.clipboard` and turns Ctrl/Cmd+V into a synthetic
+  `paste` event with the host's data. It must run before the editor's code loads (Excalidraw checks
+  for the Clipboard API at import).
 - `window.webkit.messageHandlers` is visible in the frame on WebKitGTK. Calls are rejected only because
   the frame never gets Tauri's invoke key; keep it that way (never pass anything from
   `__TAURI_INTERNALS__` into a plugin).
@@ -418,17 +482,16 @@ dependencies.
 
 - Does CSP `'self'` match plugin files inside an opaque-origin iframe on all three webviews, or do we
   need the explicit scheme origin in the header?
-- Clipboard in a sandboxed iframe: does Excalidraw copy/paste need `allow="clipboard-read; clipboard-write"`,
-  and does WebKitGTK honor it?
+- Clipboard in a sandboxed iframe: answered by the host bridge instead; the frame gets no `allow=` grant.
 - Module workers and font loading from an opaque origin with `Access-Control-Allow-Origin: *`.
 - Does Ctrl+S, Ctrl+Z inside the iframe ever reach the host (they should not; the SDK forwards save)?
 
-## Open questions
+## Decided (2026-11-27)
 
-- Draft retention: keep drafts until saved or discarded, or expire after N days?
-- Read-only open for files in buckets the user can read but not write (detect on first save, or HEAD
-  with a permission probe)?
-- Thumbnail storage: local cache only, or a sidecar object next to the drawing?
+- Draft retention: no expiry; see "Drafts".
+- Read-only buckets: detected on save (`access_denied`), edits kept as a draft; no probe.
+- Thumbnail storage: local cache only (`plugin_thumbs`, sealed for encrypted buckets), keyed to the
+  stored etag. Nothing is written next to the document.
 
 ## References
 

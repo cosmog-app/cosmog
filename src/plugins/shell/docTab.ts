@@ -5,11 +5,13 @@ import { createSignal } from "solid-js";
 import type { Broker } from "../broker";
 import type { InstalledPlugin, PluginDocRef } from "../../types";
 import {
-  pluginDocRead, pluginDocWrite, pluginDraftClear, pluginDraftGet, pluginDraftPut,
+  pluginDocRead, pluginDocWrite, pluginDraftClear, pluginDraftGet, pluginDraftPut, pluginThumbPut,
 } from "../../api/plugins";
 import { headObject } from "../../api/objects";
 import { confirmDialog } from "../../state/confirm";
-import { parseWireError } from "../../utils/wireError";
+import { noteDraft } from "../../state/pluginDrafts";
+import { toast } from "../../state/toast";
+import { isNotFound, parseWireError } from "../../utils/wireError";
 import { basename } from "../../utils/fmt";
 import { t } from "../../i18n";
 
@@ -51,6 +53,9 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
   let drafting: Promise<void> | null = null;
   // Hash of what the editor showed when loaded or last saved; backs up the plugin's dirty flag.
   let savedHash: string | null = null;
+  // A draft the user hasn't decided on (dialog dismissed) or that can't be opened right now
+  // (keychain locked): this session never overwrites or deletes it; the next open asks again.
+  let keepDraft = false;
 
   const dirty = () => pluginDirty() || restored();
   const name = () => basename(ref().key);
@@ -82,9 +87,12 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
       let bytes = doc.bytes;
       etag = doc.meta.etag;
       let fromDraft = false;
-      // A draft that can't be read (bucket key rotated, corrupt file) must not block the document.
+      // A draft that can't be read (keychain locked, key rotated, corrupt file) must not block
+      // the document, and must not be lost either: it stays for a later open.
       const draft = await pluginDraftGet(plugin.id, ref()).catch((e) => {
         console.warn("plugin draft unreadable", e);
+        keepDraft = true;
+        toast.warn(t("plugins.draft.unreadable", { name: name() }));
         return null;
       });
       if (draft) {
@@ -96,6 +104,9 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
           fromDraft = true;
         } else if (choice === false) {
           await pluginDraftClear(plugin.id, ref());
+          noteDraft(ref(), false);
+        } else {
+          keepDraft = true;
         }
       }
       if (broker !== b) return;
@@ -127,7 +138,7 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
 
   function writeDraft() {
     // Never serialize mid-save: the plugin's saved baseline is the last serialize it answered.
-    if (drafting || !broker || !dirty() || saving() || status() !== "ready") return;
+    if (keepDraft || drafting || !broker || !dirty() || saving() || status() !== "ready") return;
     const b = broker;
     drafting = (async () => {
       try {
@@ -137,6 +148,7 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
         if (h === lastDraft) return;
         await pluginDraftPut(plugin.id, { ...ref(), baseEtag: etag }, bytes);
         lastDraft = h;
+        noteDraft(ref(), true);
       } catch {
         // A missed draft is retried next tick; the document itself is untouched.
       } finally {
@@ -149,6 +161,12 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
     return pluginDocWrite({ ...target, mime, ifMatch, create: ifMatch === null }, bytes);
   }
 
+  async function clearDraft(target: PluginDocRef) {
+    if (keepDraft) return;
+    await pluginDraftClear(plugin.id, target).catch(() => {});
+    noteDraft(target, false);
+  }
+
   /** Returns true when the content is stored (also after a conflict resolution). */
   async function save(): Promise<boolean> {
     const b = broker;
@@ -158,6 +176,8 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
       // A draft landing after this save's clear would resurrect old content.
       await drafting;
       const bytes = await b.serialize();
+      // Nothing changed: a re-upload would only add a version (Ctrl+S out of habit).
+      if (!dirty() && savedHash !== null && (await digest(bytes)) === savedHash) return false;
       let target = ref();
       try {
         etag = await write(bytes.slice(0), target, etag);
@@ -174,22 +194,32 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
         if (choice === null) return false;
         if (choice) {
           // Overwrite what is there now, still conditionally: a third writer conflicts again.
-          const head = await headObject(target.accountId, target.bucket, target.key).catch(() => null);
-          etag = await write(bytes, target, head?.etag ?? null);
+          // Only "gone" means create; any other HEAD failure is the real error to show.
+          const head = await headObject(target.accountId, target.bucket, target.key).catch((err) => {
+            if (isNotFound(parseWireError(err).code)) return null;
+            throw err;
+          });
+          if (head && !head.etag) {
+            // The provider sends no etag, so there is nothing to match: the user chose to replace it.
+            etag = await pluginDocWrite({ ...target, mime, overwrite: true }, bytes);
+          } else {
+            etag = await write(bytes, target, head?.etag ?? null);
+          }
         } else {
           target = { ...target, key: conflictCopyKey(target.key) };
           etag = await write(bytes, target, null);
           // The tab follows the copy before anything else can fail: its etag is the copy's now.
           const original = ref();
           setRef(target);
-          await pluginDraftClear(plugin.id, original).catch(() => {});
+          await clearDraft(original);
         }
       }
       b.saved();
+      void storeThumb(b, target, etag);
       savedHash = await digest(bytes);
       setRestored(false);
       lastDraft = "";
-      await pluginDraftClear(plugin.id, target).catch(() => {});
+      await clearDraft(target);
       // Edits typed during the upload are not in what was stored: stay dirty for them.
       const now = await b.serialize().then(digest).catch(() => null);
       setPluginDirty(now !== null && now !== savedHash);
@@ -197,6 +227,20 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
     } finally {
       setSaving(false);
     }
+  }
+
+  // Best effort, off the save path: the browser shows it for this exact version.
+  async function storeThumb(b: Broker, target: PluginDocRef, version: string | null) {
+    if (!version) return;
+    const png = await b.exportPreview();
+    if (png) await pluginThumbPut(plugin.id, { ...target, etag: version }, png).catch(() => {});
+  }
+
+  /** Writes a draft now (window hidden, save refused), instead of on the next tick. */
+  async function flushDraft() {
+    lastDraft = "";
+    writeDraft();
+    await drafting;
   }
 
   /** Close-time check: the plugin's flag, or the content differs from the loaded/saved version. */
@@ -209,15 +253,16 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
       setPluginDirty(true);
       return true;
     } catch {
-      return false;
+      // Can't tell: asking is safer than closing over edits we never saw.
+      return true;
     }
   }
 
-  /** Close without saving: the draft goes too. */
+  /** Close without saving: the draft goes too, unless it is one the user hasn't decided on. */
   async function discard() {
     detach();
     await drafting;
-    await pluginDraftClear(plugin.id, ref()).catch(() => {});
+    await clearDraft(ref());
   }
 
   return {
@@ -232,6 +277,9 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
     hasChanges,
     attach,
     detach,
+    flushDraft,
+    /** Re-reads the stored file (after a version restore); callers check it has no edits first. */
+    reload: () => (broker ? attach(broker) : Promise.resolve()),
     save,
     discard,
     onPluginDirty: setPluginDirty,

@@ -116,6 +116,13 @@ fn nw_quit_background(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// The frontend arms this while a plugin document is open, so tray Quit asks before exiting.
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn app_set_quit_guard(on: bool) {
+    app_lifecycle::set_quit_guard(on);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -144,7 +151,8 @@ pub fn run() {
                         - tauri_plugin_window_state::StateFlags::DECORATIONS,
                 )
                 .build(),
-        );
+        )
+        .plugin(tauri_plugin_clipboard_manager::init());
 
     builder
         .plugin(tauri_plugin_notification::init())
@@ -522,6 +530,8 @@ pub fn run() {
 
             #[cfg(not(target_os = "android"))]
             nw_quit_background,
+            #[cfg(not(target_os = "android"))]
+            app_set_quit_guard,
 
             #[cfg(not(target_os = "android"))]
             commands::mcp::mcp_get_config,
@@ -541,10 +551,16 @@ pub fn run() {
             commands::plugin_docs::plugin_draft_get,
             commands::plugin_docs::plugin_draft_put,
             commands::plugin_docs::plugin_draft_clear,
+            commands::plugin_docs::plugin_draft_list,
+            commands::plugin_docs::plugin_draft_count,
+            commands::plugin_docs::plugin_thumb_put,
+            commands::plugin_docs::plugin_thumb_get,
             #[cfg(not(target_os = "android"))]
             commands::plugin_store::plugin_store_list,
             #[cfg(not(target_os = "android"))]
             commands::plugin_store::plugin_install,
+            #[cfg(not(target_os = "android"))]
+            commands::plugin_store::plugin_rollback,
             #[cfg(debug_assertions)]
             commands::plugins::plugin_dev_load,
 

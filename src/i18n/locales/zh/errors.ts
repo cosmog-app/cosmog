@@ -71,6 +71,8 @@ export default {
   "errors.archived.desc": "它位于冷存储类别中。请先恢复它，然后重试。",
   "errors.folder_too_many_files.title": "文件夹过大",
   "errors.folder_too_many_files.desc": "其中的文件和文件夹超过 500,000 个。请分别上传各个子文件夹。",
+  "errors.plugin_permissions_changed.title": "插件请求新权限",
+  "errors.plugin_permissions_changed.desc": "此更新请求的访问权限比已安装的版本更多。请在插件页面查看后手动更新。",
   "errors.folder_source_unavailable.title": "文件夹不可用",
   "errors.folder_source_unavailable.desc": "文件夹不存在或无法读取。如果它在外部驱动器上，请重新连接后重试。",
   "errors.folder_job_exists.title": "上传已在进行中",

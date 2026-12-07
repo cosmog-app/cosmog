@@ -6,6 +6,9 @@ import { createResource, createSignal, onCleanup } from "solid-js";
 import { onInstallProgress, pluginInstall, pluginStoreList } from "../../api/plugins";
 import { pluginsInstalled, refreshPlugins } from "../../state/plugins";
 import { toast } from "../../state/toast";
+import { confirmDialog } from "../../state/confirm";
+import { parseWireError } from "../../utils/wireError";
+import { clearSkippedUpdate } from "../../state/pluginUpdates";
 import { t } from "../../i18n";
 import type { StoreEntry } from "../../types";
 import { readStoreCache, writeStoreCache } from "../../state/pluginStoreCache";
@@ -50,7 +53,21 @@ export function usePluginStore() {
     const before = pluginsInstalled().find((p) => p.id === e.id);
     setInstalling({ id: e.id, pct: 0 });
     try {
-      const p = await pluginInstall(e.id);
+      let p;
+      try {
+        p = await pluginInstall(e.id);
+      } catch (err) {
+        const w = parseWireError(err);
+        if (w.code !== "plugin_permissions_changed") throw err;
+        const ok = await confirmDialog({
+          title: t("plugins.permissions.title", { name: e.name }),
+          body: t("plugins.permissions.body", { permissions: w.detail.split(",").join(", ") }),
+          confirmLabel: t("plugins.permissions.allow"),
+        });
+        if (ok !== true) return;
+        p = await pluginInstall(e.id, true);
+      }
+      clearSkippedUpdate(e.id);
       toast.ok(before ? t("plugins.update.done", { name: p.manifest.name, version: p.version }) : t("plugins.install.done", { name: p.manifest.name }));
     } catch (err) {
       toast.err(err);

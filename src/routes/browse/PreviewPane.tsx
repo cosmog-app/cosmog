@@ -31,6 +31,8 @@ import { AudioPreview } from "./preview/AudioPlayer";
 import { MetaList } from "./preview/MetaList";
 import { useBackHandler } from "../../utils/androidBack";
 import Spinner from "../../utils/Spinner";
+import { PluginThumb } from "./preview/PluginThumb";
+import type { PluginDocRef } from "../../types";
 
 // Maps a Tauri IPC rejection to a short human-facing (title, hint) pair,
 // falling back to the raw wire message when the code isn't recognized.
@@ -70,7 +72,7 @@ function PreviewErrorCard(props: { err: unknown; storageClass?: string | null })
   );
 }
 
-export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void; onDownload: () => void; onCopyLink: () => void; encrypted?: boolean; reloadToken?: number; onListChanged?: () => void; startEditing?: boolean; onEditStarted?: () => void; openWith?: { label: string; run: () => void } | null; }) {
+export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void; onDownload: () => void; onCopyLink: () => void; encrypted?: boolean; reloadToken?: number; onListChanged?: () => void; startEditing?: boolean; onEditStarted?: () => void; openWith?: { label: string; run: () => void; pluginId?: string; docRef?: PluginDocRef } | null; }) {
   const ct = () => props.obj.content_type ?? "";
   const ext = () => extOf(props.obj.basename);
   const editorExt = () => editorExtOf(props.obj.basename) || extForMime(ct());
@@ -443,7 +445,14 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
           <MetaList obj={props.obj} />
 
           <Show when={props.openWith}>
-            {(o) => <button class="btn-primary preview-open-with" onClick={() => o().run()}>{o().label}</button>}
+            {(o) => (
+              <>
+                <Show when={o().pluginId && o().docRef}>
+                  <PluginThumb pluginId={o().pluginId!} docRef={o().docRef!} etag={props.obj.etag} />
+                </Show>
+                <button class="btn-primary preview-open-with" onClick={() => o().run()}>{o().label}</button>
+              </>
+            )}
           </Show>
 
           <div class="btn-row">

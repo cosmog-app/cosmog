@@ -1,13 +1,16 @@
 // One document open in its plugin, over the app (like the image editor). See docs/PLUGINS.md.
 
-import { onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { closeOpenDoc, setDocCloser, type OpenDoc } from "../state/plugins";
 import { confirmDialog } from "../state/confirm";
 import { toast } from "../state/toast";
-import { IconSave, IconX } from "../utils/icons";
+import { IconActivity, IconSave, IconX } from "../utils/icons";
+import { parseWireError } from "../utils/wireError";
+import { VersionHistoryModal } from "../routes/browse/versionHistory/VersionHistoryModal";
 import { t } from "../i18n";
 import { PluginFrame } from "./PluginFrame";
 import { createDocTab } from "./shell/docTab";
+import { readClipboard, writeClipboard } from "./clipboard";
 
 export function PluginEditor(props: { doc: OpenDoc }) {
   const tab = createDocTab(props.doc.plugin, props.doc.ref, props.doc.mime);
@@ -17,6 +20,8 @@ export function PluginEditor(props: { doc: OpenDoc }) {
     return `${bucket}/${dir}`;
   };
 
+  const [history, setHistory] = createSignal(false);
+
   async function save() {
     try {
       if (await tab.save()) {
@@ -24,15 +29,29 @@ export function PluginEditor(props: { doc: OpenDoc }) {
         props.doc.onSaved?.();
       }
     } catch (e) {
+      // No write access here: the edits stay on this device as a draft instead of being lost.
+      if (parseWireError(e).code === "access_denied") {
+        await tab.flushDraft().catch(() => {});
+        toast.warn(t("plugins.shell.readOnlyBody"), t("plugins.shell.readOnly"));
+        return;
+      }
       toast.err(e);
     }
+  }
+
+  // A restored version replaces the stored file: reload it unless there are edits, which then
+  // meet the restored version as a conflict on save.
+  function afterRestore() {
+    props.doc.onSaved?.();
+    if (!tab.dirty()) void tab.reload();
   }
 
   /** Asks Save / Don't save / Cancel when there are changes. False when the user cancelled. */
   async function close(): Promise<boolean> {
     if (tab.saving()) return false;
-    // A crashed plugin can't save; closing keeps its draft so the next open offers to restore it.
-    if (tab.status() === "error") {
+    // A crashed plugin can't save, and one still loading hasn't offered its draft yet: closing
+    // keeps the draft so the next open offers to restore it.
+    if (tab.status() !== "ready") {
       tab.detach();
       closeOpenDoc();
       return true;
@@ -65,6 +84,13 @@ export function PluginEditor(props: { doc: OpenDoc }) {
   setDocCloser(close);
   onCleanup(() => { tab.detach(); setDocCloser(null); });
 
+  // A hidden window may have its timers slowed; write the draft before that can matter.
+  onMount(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") void tab.flushDraft(); };
+    document.addEventListener("visibilitychange", onHide);
+    onCleanup(() => document.removeEventListener("visibilitychange", onHide));
+  });
+
   // Ctrl/Cmd+S while focus is on the host bar (inside the frame the SDK sends shell.save).
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -85,6 +111,10 @@ export function PluginEditor(props: { doc: OpenDoc }) {
         </Show>
         <span class="peditor-where">{where()}</span>
         <span class="peditor-plugin">{props.doc.plugin.manifest.name}</span>
+        <button class="icon-btn" title={t("plugins.shell.history")} aria-label={t("plugins.shell.history")}
+                disabled={tab.status() !== "ready"} onClick={() => setHistory(true)}>
+          <IconActivity size={15} />
+        </button>
         <button class="btn-primary peditor-save" disabled={!tab.dirty() || tab.saving() || tab.status() !== "ready"}
                 onClick={() => void save()}>
           <IconSave size={14} />
@@ -102,6 +132,8 @@ export function PluginEditor(props: { doc: OpenDoc }) {
             onDirty: (d) => tab.onPluginDirty(d),
             onSave: () => void save(),
             onFault: (r) => tab.fault(r),
+            onClipboardRead: readClipboard,
+            onClipboardWrite: writeClipboard,
             // Titled with the plugin's name so its text never passes for an app message.
             onToast: (kind, text) => kind === "error"
               ? toast.warn(text, props.doc.plugin.manifest.name)
@@ -114,6 +146,10 @@ export function PluginEditor(props: { doc: OpenDoc }) {
           </div>
         </Show>
       </div>
+      <Show when={history()}>
+        <VersionHistoryModal accountId={tab.ref().accountId} bucket={tab.ref().bucket} objectKey={tab.ref().key}
+                             onClose={() => setHistory(false)} onChanged={afterRestore} />
+      </Show>
     </div>
   );
 }

@@ -7,6 +7,10 @@
   "permissions": [
     "core:window:allow-start-dragging",
     "autostart:default",
-    "window-state:default"
+    "window-state:default",
+    "clipboard-manager:allow-read-text",
+    "clipboard-manager:allow-write-text",
+    "clipboard-manager:allow-read-image",
+    "clipboard-manager:allow-write-image"
   ]
 }

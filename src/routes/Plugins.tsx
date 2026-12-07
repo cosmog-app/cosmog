@@ -1,6 +1,6 @@
 import { createEffect, createSignal, Match, on, Show, Switch } from "solid-js";
 import { currentView } from "../state/app";
-import { pluginRemove } from "../api/plugins";
+import { pluginDraftCount, pluginRemove, pluginRollback } from "../api/plugins";
 import { pluginsInstalled, refreshPlugins, updatingPlugin } from "../state/plugins";
 import { IconPlugin, IconRefresh } from "../utils/icons";
 import { toast } from "../state/toast";
@@ -10,7 +10,8 @@ import { PluginDetail } from "./plugins/PluginDetail";
 import { StoreGrid } from "./plugins/StoreGrid";
 import { usePluginStore } from "./plugins/useStore";
 import { listings, type Listing } from "./plugins/listing";
-import { pluginAutoUpdate, setPluginAutoUpdate } from "../state/pluginUpdates";
+import { pluginAutoUpdate, setPluginAutoUpdate, skipUpdate } from "../state/pluginUpdates";
+import { tp } from "../i18n";
 import { parseWireError } from "../utils/wireError";
 
 export default function Plugins() {
@@ -33,9 +34,11 @@ export default function Plugins() {
   const install = (l: Listing) => { if (l.entry) void store.install(l.entry); };
 
   async function remove(l: Listing) {
+    // Drafts are local copies of unsaved edits and go with the plugin: say so before they do.
+    const drafts = await pluginDraftCount(l.id).catch(() => 0);
     const ok = await confirmDialog({
       title: t("plugins.remove.title", { name: l.name }),
-      body: t("plugins.remove.body"),
+      body: drafts > 0 ? `${t("plugins.remove.body")} ${tp("plugins.remove.drafts", drafts)}` : t("plugins.remove.body"),
       confirmLabel: t("plugins.remove"),
       danger: true,
     });
@@ -43,6 +46,29 @@ export default function Plugins() {
     setRemoving(true);
     try {
       await pluginRemove(l.id);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      await refreshPlugins();
+      setRemoving(false);
+    }
+  }
+
+  async function rollback(l: Listing) {
+    const p = l.installed;
+    if (!p?.prev_version) return;
+    const ok = await confirmDialog({
+      title: t("plugins.rollback.title", { name: l.name, version: p.prev_version }),
+      body: t("plugins.rollback.body", { version: p.version }),
+      confirmLabel: t("plugins.rollback"),
+    });
+    if (!ok) return;
+    setRemoving(true);
+    try {
+      const from = p.version;
+      const now = await pluginRollback(l.id);
+      skipUpdate(l.id, from);
+      toast.ok(t("plugins.rollback.done", { name: l.name, version: now.version }));
     } catch (e) {
       toast.err(e);
     } finally {
@@ -96,7 +122,8 @@ export default function Plugins() {
       </>}>
         {(l) => (
           <PluginDetail listing={l()} appVersion={store.appVersion()} progress={store.progress(l().id)} busy={busy()}
-                        onBack={() => setDetailId(null)} onInstall={() => install(l())} onRemove={() => void remove(l())} />
+                        onBack={() => setDetailId(null)} onInstall={() => install(l())} onRemove={() => void remove(l())}
+                        onRollback={() => void rollback(l())} />
         )}
       </Show>
     </div>

@@ -69,6 +69,9 @@ struct WriteMeta {
     /// New file: fail with `conflict` if the key already exists.
     #[serde(default)]
     create: bool,
+    /// The user chose to replace what is there, and the provider gave no etag to match.
+    #[serde(default)]
+    overwrite: bool,
 }
 
 /// Returns the new etag.
@@ -77,8 +80,9 @@ struct WriteMeta {
 pub async fn plugin_doc_write(state: State<'_, AppState>, request: Request<'_>) -> AppResult<Option<String>> {
     let m: WriteMeta = header_meta(&request)?;
     let body = raw_body(&request)?;
-    if m.if_match.is_none() && !m.create {
-        return Err(AppError::InvalidInput("write needs ifMatch or create".into()));
+    // Exactly one condition: a frontend bug must never turn a save into a blind overwrite.
+    if [m.if_match.is_some(), m.create, m.overwrite].iter().filter(|b| **b).count() != 1 {
+        return Err(AppError::InvalidInput("write needs exactly one of ifMatch, create, overwrite".into()));
     }
     // Validated, never trimmed: the save must hit the exact key that was opened.
     validate::require_non_empty("key", &m.key)?;
@@ -165,7 +169,15 @@ pub async fn plugin_draft_put(
     }
     let (bin, json) = draft_paths(&registry, &m.plugin_id, &m.account_id, &m.bucket, &m.key)?;
     let (sealed, encrypted) = docs::seal_draft(&state, &m.account_id, &m.bucket, body).await?;
-    let meta = DraftMeta { base_etag: m.base_etag, saved_at: chrono::Utc::now().timestamp(), encrypted };
+    let meta = DraftMeta {
+        base_etag: m.base_etag,
+        saved_at: chrono::Utc::now().timestamp(),
+        encrypted,
+        account_id: Some(m.account_id),
+        bucket: Some(m.bucket),
+        key: Some(m.key),
+        body: None,
+    };
     tokio::task::spawn_blocking(move || docs::draft_store(&bin, &json, &sealed, &meta))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?
@@ -186,3 +198,127 @@ pub async fn plugin_draft_clear(
         .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DraftEntry {
+    plugin_id: String,
+    key: String,
+    saved_at: i64,
+}
+
+/// Unsaved drafts in one bucket, so the browser can mark their files.
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn plugin_draft_list(
+    registry: State<'_, PluginRegistry>,
+    account_id: String,
+    bucket: String,
+) -> AppResult<Vec<DraftEntry>> {
+    let root = registry.drafts_root();
+    let all = tokio::task::spawn_blocking(move || docs::draft_list(&root))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(all
+        .into_iter()
+        .filter(|(_, _, m)| m.account_id.as_deref() == Some(&account_id) && m.bucket.as_deref() == Some(&bucket))
+        .filter_map(|(plugin_id, _, m)| Some(DraftEntry { plugin_id, key: m.key?, saved_at: m.saved_at }))
+        .collect())
+}
+
+/// Number of unsaved drafts a plugin holds; uninstalling deletes them.
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn plugin_draft_count(registry: State<'_, PluginRegistry>, plugin_id: String) -> AppResult<usize> {
+    let root = registry.drafts_root();
+    let all = tokio::task::spawn_blocking(move || docs::draft_list(&root))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(all.iter().filter(|(p, _, _)| *p == plugin_id).count())
+}
+
+/// Best effort: a leftover draft or thumbnail only costs disk space.
+pub async fn purge_drafts(app: &tauri::AppHandle, account_id: &str, bucket: Option<&str>) {
+    use tauri::Manager;
+    let Some(registry) = app.try_state::<PluginRegistry>() else { return };
+    let roots = [registry.drafts_root(), registry.thumbs_root()];
+    let (aid, bkt) = (account_id.to_owned(), bucket.map(str::to_owned));
+    let _ = tokio::task::spawn_blocking(move || {
+        for root in roots {
+            docs::draft_purge(&root, &aid, bkt.as_deref());
+        }
+    })
+    .await;
+}
+
+// ── thumbnails ──────────────────────────────────────────────────────────────
+
+/// A preview is a small PNG; anything bigger is a plugin bug, not a thumbnail.
+const MAX_THUMB_BYTES: usize = 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThumbPutMeta {
+    plugin_id: String,
+    account_id: String,
+    bucket: String,
+    key: String,
+    /// Etag of the version the preview shows; a get for another version finds nothing.
+    etag: String,
+}
+
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn plugin_thumb_put(
+    state: State<'_, AppState>,
+    registry: State<'_, PluginRegistry>,
+    request: Request<'_>,
+) -> AppResult<()> {
+    let m: ThumbPutMeta = header_meta(&request)?;
+    let body = raw_body(&request)?;
+    if body.len() > MAX_THUMB_BYTES || !body.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(AppError::InvalidInput("thumbnail must be a PNG under 1 MB".into()));
+    }
+    plugin(&registry, &m.plugin_id)?;
+    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &m.plugin_id, &m.account_id, &m.bucket, &m.key);
+    // An encrypted bucket's preview is sealed like its drafts: a picture of the content is content.
+    let (sealed, encrypted) = docs::seal_draft(&state, &m.account_id, &m.bucket, body).await?;
+    let meta = DraftMeta {
+        base_etag: Some(m.etag),
+        saved_at: chrono::Utc::now().timestamp(),
+        encrypted,
+        account_id: Some(m.account_id),
+        bucket: Some(m.bucket),
+        key: Some(m.key),
+        body: None,
+    };
+    tokio::task::spawn_blocking(move || docs::draft_store(&bin, &json, &sealed, &meta))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+/// The PNG for exactly this version, or an empty body.
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn plugin_thumb_get(
+    registry: State<'_, PluginRegistry>,
+    plugin_id: String,
+    account_id: String,
+    bucket: String,
+    key: String,
+    etag: String,
+) -> AppResult<Response> {
+    plugin(&registry, &plugin_id)?;
+    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &plugin_id, &account_id, &bucket, &key);
+    let Some((body, meta)) = tokio::task::spawn_blocking(move || docs::draft_load(&bin, &json))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))??
+    else {
+        return Ok(Response::new(Vec::new()));
+    };
+    let same = meta.base_etag.as_deref().is_some_and(|e| crate::store::etag_eq(e, &etag));
+    if !same {
+        return Ok(Response::new(Vec::new()));
+    }
+    Ok(Response::new(docs::open_draft(&account_id, &bucket, body, &meta).await?))
+}

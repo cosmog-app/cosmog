@@ -3,7 +3,7 @@
 
 import { createSignal } from "solid-js";
 import { pluginInstall, pluginStoreList } from "../api/plugins";
-import { storeStatus } from "../routes/plugins/storeStatus";
+import { cmpVersion, storeStatus } from "../routes/plugins/storeStatus";
 import { isDesktopShell } from "../utils/platform";
 import { t } from "../i18n";
 import { getPref, setPref } from "./prefs";
@@ -12,6 +12,8 @@ import { writeStoreCache } from "./pluginStoreCache";
 import { toast } from "./toast";
 
 const PREF = "plugins.autoUpdate";
+// id -> version rolled back from. Auto-update leaves that version alone; a newer one still installs.
+const SKIP_PREF = "plugins.skipUpdate";
 const FIRST_CHECK_MS = 30_000;
 const EVERY_MS = 6 * 60 * 60_000;
 
@@ -26,6 +28,19 @@ export function setPluginAutoUpdate(on: boolean) {
 }
 
 const appVersion = () => import("@tauri-apps/api/app").then((m) => m.getVersion()).catch(() => null);
+
+const skipped = () => getPref<Record<string, string>>(SKIP_PREF, {});
+
+/** After a rollback: don't auto-update back to the version the user just left. */
+export function skipUpdate(id: string, version: string) {
+  setPref(SKIP_PREF, { ...skipped(), [id]: version });
+}
+
+/** A manual install or update ends the skip. */
+export function clearSkippedUpdate(id: string) {
+  const { [id]: _, ...rest } = skipped();
+  setPref(SKIP_PREF, rest);
+}
 
 let running = false;
 
@@ -42,9 +57,12 @@ async function updatePlugins() {
     for (const e of entries) {
       const p = installed.find((i) => i.id === e.id);
       if (!p || storeStatus(e, p, version).kind !== "update" || openDoc()?.plugin.id === e.id) continue;
+      const skip = skipped()[e.id];
+      if (skip && cmpVersion(e.version, skip) <= 0) continue;
       setUpdatingPlugin(e.id);
       try {
-        const m = await pluginInstall(e.id);
+        // Never widens access on its own: such an update waits for the user on the Plugins page.
+        const m = await pluginInstall(e.id, false);
         // Before the flag clears: an open must never see the old version once its files are gone.
         await refreshPlugins();
         toast.ok(t("plugins.update.done", { name: m.manifest.name, version: m.version }));

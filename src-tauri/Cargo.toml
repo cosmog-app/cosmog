@@ -27,7 +27,7 @@ nw-test-hooks = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["devtools", "tray-icon"] }
+tauri = { version = "2", features = ["devtools", "tray-icon", "image-png"] }
 tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
@@ -76,6 +76,8 @@ os_info = { version = "3", default-features = false }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-window-state = "2"
+# Host-side clipboard for sandboxed plugin frames, which have no clipboard access of their own.
+tauri-plugin-clipboard-manager = "2.5"
 # MCP server: local Streamable HTTP endpoint. Desktop only.
 axum = "0.8"
 base64 = "0.22"

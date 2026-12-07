@@ -71,6 +71,8 @@ export default {
   "errors.archived.desc": "コールドストレージクラスにあります。先に復元してから、もう一度お試しください。",
   "errors.folder_too_many_files.title": "フォルダが大きすぎます",
   "errors.folder_too_many_files.desc": "ファイルとフォルダが 500,000 個を超えています。サブフォルダごとに分けてアップロードしてください。",
+  "errors.plugin_permissions_changed.title": "プラグインが新しい権限を求めています",
+  "errors.plugin_permissions_changed.desc": "この更新は、インストール済みのバージョンより多くのアクセスを求めています。プラグインのページで確認して、手動で更新してください。",
   "errors.folder_source_unavailable.title": "フォルダを利用できません",
   "errors.folder_source_unavailable.desc": "フォルダが存在しないか、読み取れません。外付けドライブにある場合は、接続し直してからもう一度お試しください。",
   "errors.folder_job_exists.title": "アップロードはすでに進行中です",

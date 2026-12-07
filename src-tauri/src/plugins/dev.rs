@@ -57,9 +57,10 @@ pub async fn remove(db: &Db, registry: &PluginRegistry, id: &str) -> AppResult<(
         tokio::fs::remove_dir_all(&dir).await?;
     }
     // Unsaved drafts are copies of documents (plaintext for unencrypted buckets): they go too.
-    let drafts = registry.drafts_root().join(id);
-    if drafts.exists() {
-        tokio::fs::remove_dir_all(&drafts).await?;
+    for dir in [registry.drafts_root().join(id), registry.thumbs_root().join(id)] {
+        if dir.exists() {
+            tokio::fs::remove_dir_all(&dir).await?;
+        }
     }
     registry.reload(db).await
 }

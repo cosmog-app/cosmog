@@ -17,6 +17,7 @@ export function PluginDetail(props: {
   onBack: () => void;
   onInstall: () => void;
   onRemove: () => void;
+  onRollback: () => void;
 }) {
   const e = () => props.listing;
   const paragraphs = () => (e().description ?? "").split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -55,6 +56,13 @@ export function PluginDetail(props: {
             <InstallButton status={listingStatus(e(), props.appVersion)} version={e().version} installed={!!e().installed}
                            progress={props.progress} blocked={props.busy} full
                            onInstall={props.onInstall} onRemove={props.onRemove} />
+            <Show when={e().installed?.source === "registry" && e().installed?.prev_version}>
+              {(v) => (
+                <button class="btn-ghost pstore-rollback" disabled={props.busy} onClick={props.onRollback}>
+                  {t("plugins.rollback.to", { version: v() })}
+                </button>
+              )}
+            </Show>
           </div>
         </div>
 

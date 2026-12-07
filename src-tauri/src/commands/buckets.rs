@@ -28,6 +28,7 @@ pub async fn create_bucket(
 #[tracing::instrument(skip_all)]
 #[tauri::command]
 pub async fn delete_bucket(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     account_id: String,
     name: String,
@@ -54,6 +55,7 @@ pub async fn delete_bucket(
     if let Err(e) = state.db.bucket_purge_all(&account_id, &name).await {
         tracing::warn!(account_id = %account_id, bucket = %name, "bucket_purge_all failed: {e}");
     }
+    crate::commands::plugin_docs::purge_drafts(&app, &account_id, Some(&name)).await;
     Ok(())
 }
 

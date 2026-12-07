@@ -32,6 +32,8 @@ pub struct InstalledPlugin {
     pub compatible: bool,
     /// The manifest icon as a data URI, so the host page can show it without the plugin scheme.
     pub icon: Option<String>,
+    /// Store version kept on disk for rollback (or roll forward after one).
+    pub prev_version: Option<String>,
 }
 
 const MAX_ICON_BYTES: u64 = 128 * 1024;
@@ -118,6 +120,12 @@ impl PluginRegistry {
         self.root.parent().unwrap_or(&self.root).join("plugin_drafts")
     }
 
+    /// `<app_data>/plugin_thumbs`: preview PNGs, stored like drafts (hashed names, sealed for
+    /// encrypted buckets). A local cache only; nothing is written next to the document.
+    pub fn thumbs_root(&self) -> PathBuf {
+        self.root.parent().unwrap_or(&self.root).join("plugin_thumbs")
+    }
+
     pub fn get(&self, id: &str) -> Option<InstalledPlugin> {
         self.inner.read().ok()?.get(id).cloned()
     }
@@ -167,6 +175,7 @@ impl PluginRegistry {
             manifest,
             compatible: on_disk && platform_ok,
             icon,
+            prev_version: row.prev_version.clone(),
         })
     }
 }

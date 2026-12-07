@@ -105,6 +105,9 @@ app_errors! {
     FolderEncryptionChanged => "folder_encryption_changed", "folder encryption changed";
     /// Local file kept changing while it was being uploaded.
     SourceChanged => "source_changed", "source changed";
+    /// A plugin update asks for permissions the installed version doesn't have; the user decides.
+    /// Detail is the new permissions, comma separated.
+    PluginPermissionsChanged => "plugin_permissions_changed", "plugin permissions changed";
     Internal => "internal", "internal";
 }
 

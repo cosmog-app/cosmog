@@ -665,4 +665,17 @@ const MIGRATIONS: &[Migration] = &[
         // The enable switch is gone from the UI; nothing may stay hidden behind it.
         sql: "UPDATE plugins SET enabled = 1;",
     },
+    Migration {
+        version: 26,
+        // Highest version ever installed from the store, kept after uninstall: a tampered catalog
+        // can't steer a reinstall to an older (still validly signed) release.
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS plugin_version_floor (
+                id      TEXT PRIMARY KEY,
+                version TEXT NOT NULL
+            );
+            INSERT OR IGNORE INTO plugin_version_floor (id, version)
+                SELECT id, version FROM plugins WHERE source = 'registry';
+        "#,
+    },
 ];

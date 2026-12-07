@@ -9,6 +9,7 @@ import type { CachedObjectMeta } from "../../types";
 import Spinner from "../../utils/Spinner";
 import { t } from "../../i18n";
 import { DeletingBadge } from "./DeletingBadge";
+import { DraftBadge } from "./DraftBadge";
 
 export const COL_ITEM_H = 30; // px — must match .col-pane-item height in CSS
 
@@ -29,6 +30,8 @@ function ColumnPaneVirtual(props: {
   onCtxFile?: (e: MouseEvent, obj: CachedObjectMeta) => void;
   onCtxPane?: (e: MouseEvent) => void;
   isDeleting?: (key: string) => boolean;
+  /** File holds an unsaved plugin draft. */
+  hasDraft?: (key: string) => boolean;
 }) {
   let scrollEl!: HTMLDivElement;
 
@@ -89,6 +92,7 @@ function ColumnPaneVirtual(props: {
                           >
                             <FileIcon name={obj().basename} contentType={obj().content_type} />
                             <span class="col-pane-name">{obj().basename}</span>
+                            <Show when={props.hasDraft?.(obj().key)}><DraftBadge /></Show>
                             <Show when={props.isDeleting?.(obj().key)}><DeletingBadge /></Show>
                           </button>
                           <button
@@ -135,6 +139,8 @@ export function ColumnPane(props: {
   refresh: number;
   pendingFolders?: string[];
   isDeleting?: (key: string) => boolean;
+  /** File holds an unsaved plugin draft. */
+  hasDraft?: (key: string) => boolean;
 }) {
   const { state, loadMore } = createPagedBrowse(() => ({
     accountId: props.accountId,
@@ -187,6 +193,7 @@ export function ColumnPane(props: {
           onCtxFile={props.onCtxFile}
           onCtxPane={(e) => props.onCtxPane?.(e, props.prefix)}
           isDeleting={props.isDeleting}
+          hasDraft={props.hasDraft}
         />
       </Show>
     </Show>

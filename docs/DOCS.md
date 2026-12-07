@@ -153,6 +153,23 @@ Desktop only (`cfg(not(target_os = "android"))`), off by default. Lets a local A
 - **Tools:** reads always advertised (`s3_accounts_list`, `s3_buckets_list`, `s3_objects_list`, `s3_objects_search`, `s3_object_head`, `s3_bucket_stats`, `s3_transfer_status`). `s3_object_upload` / `s3_object_download` need `mcp_allow_write`; `s3_object_delete` needs `mcp_allow_delete`. A disabled tool is neither advertised nor dispatched. Long ops return a `transfer_id` to poll.
 - **Safety:** file tools are confined to `mcp_fs_root` (paths canonicalized, symlinks resolved; unset root refuses all transfers). Encrypted buckets are refused for data ops; delete is allowed. Listings are compact CSV under a ~100k-char budget and set `has_more` instead of silently truncating.
 
+## Plugins
+
+Desktop only. Signed web bundles installed at runtime from the `cosmog-plugins` store, each run in a
+`sandbox="allow-scripts"` iframe on the `cosmog-plugin://` scheme with a no-network CSP. A plugin never
+reaches IPC, credentials or storage: the host reads and writes documents (conditional on the etag),
+keeps drafts, and brokers the clipboard. Full design, protocol and security model: [PLUGINS.md](PLUGINS.md).
+
+- **Rust:** `plugins/` (registry, scheme, manifest, dev load, `docs.rs` drafts and document I/O,
+  `store/` catalog, signed install, rollback), commands in `commands/plugins.rs`, `plugin_docs.rs`,
+  `plugin_store.rs`. Migrations 23 to 26.
+- **Frontend:** `src/plugins/` (broker, frame, editor, `shell/docTab.ts`, clipboard), `src/state/plugins.ts`,
+  `pluginUpdates.ts`, `pluginDrafts.ts`, the Plugins view in `src/routes/Plugins.tsx` + `routes/plugins/`.
+- **Drafts:** `<app_data>/plugin_drafts/`, written every 5 s while dirty, sealed for encrypted buckets,
+  marked "Unsaved" in the browser. Deleted only on save or an explicit discard, and with their account,
+  bucket or plugin.
+- **Tests:** `src-tauri/tests/plugin*.rs`, and `npm test` (vitest) for the broker and document controller.
+
 ## Storage Analytics
 
 `StatsModal` shows per-bucket stats computed only from the local index cache (no live calls), so the bucket must be indexed. `bucket_stats` aggregates `cached_objects` via SQL (size by class and extension, growth by month, largest objects). Charts: `charts/Donut.tsx` (SVG) and `charts/TimeSeriesChart.tsx` (uPlot).

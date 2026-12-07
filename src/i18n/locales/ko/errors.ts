@@ -71,6 +71,8 @@ export default {
   "errors.archived.desc": "콜드 스토리지 클래스에 있는 객체예요. 먼저 복원한 후 다시 시도해 주세요.",
   "errors.folder_too_many_files.title": "폴더가 너무 큼",
   "errors.folder_too_many_files.desc": "파일과 폴더가 500,000개를 넘어요. 하위 폴더를 나눠서 업로드해 주세요.",
+  "errors.plugin_permissions_changed.title": "플러그인이 새 권한을 요청해요",
+  "errors.plugin_permissions_changed.desc": "이 업데이트는 설치된 버전보다 더 많은 접근 권한을 요청해요. 플러그인 페이지에서 확인한 뒤 직접 업데이트해 주세요.",
   "errors.folder_source_unavailable.title": "폴더를 사용할 수 없음",
   "errors.folder_source_unavailable.desc": "폴더가 없거나 읽을 수 없어요. 외장 드라이브에 있다면 다시 연결한 후 다시 시도해 주세요.",
   "errors.folder_job_exists.title": "이미 업로드 중",

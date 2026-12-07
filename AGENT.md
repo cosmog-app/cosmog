@@ -19,7 +19,7 @@ Architecture, directory layout, transfer engine, encryption, Night Watcher, MCP,
 ## Agent behavior
 
 - Do not add npm or Cargo dependencies without asking the user first.
-- Run `npm run build` (or `tsc --noEmit`) before declaring frontend work done.
+- Run `npm run build` (or `tsc --noEmit`) and `npm test` before declaring frontend work done.
 - Test Android builds on a physical device via `npm run android-install` (builds, installs via adb, launches). Use an emulator only if no device is available.
 - Don't run `scripts/release.sh` (bumps, tags and pushes) or `scripts/reset-db.sh` (wipes local data) unless asked.
 

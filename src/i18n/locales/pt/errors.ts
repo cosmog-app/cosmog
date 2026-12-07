@@ -71,6 +71,8 @@ export default {
   "errors.archived.desc": "Ele está em uma classe de armazenamento frio. Restaure-o primeiro e tente novamente.",
   "errors.folder_too_many_files.title": "Pasta grande demais",
   "errors.folder_too_many_files.desc": "Ela tem mais de 500.000 arquivos e pastas. Envie as subpastas separadamente.",
+  "errors.plugin_permissions_changed.title": "O plugin pede novas permissões",
+  "errors.plugin_permissions_changed.desc": "Esta atualização pede mais acesso do que a versão instalada. Revise na página do plugin e atualize manualmente.",
   "errors.folder_source_unavailable.title": "Pasta indisponível",
   "errors.folder_source_unavailable.desc": "A pasta não existe ou não pode ser lida. Se estiver em um disco externo, reconecte-o e tente novamente.",
   "errors.folder_job_exists.title": "Envio já em andamento",

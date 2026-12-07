@@ -92,12 +92,13 @@ pub async fn install(
     entry: &StoreEntry,
     app_version: &str,
     progress: impl FnMut(u64, Option<u64>),
+    allow_new_permissions: bool,
 ) -> AppResult<Manifest> {
     if entry.download.size > MAX_PACKAGE_BYTES {
         return Err(AppError::EntityTooLarge(format!("{} package is too large", entry.id)));
     }
     let data = super::http::get(&entry.download.url, entry.download.size, progress).await?;
-    install_package(db, registry, entry, data, app_version, keys::TRUSTED_KEYS).await
+    install_package(db, registry, entry, data, app_version, keys::TRUSTED_KEYS, allow_new_permissions).await
 }
 
 /// Everything after the download; separate so tests can feed a package without network.
@@ -108,12 +109,19 @@ pub async fn install_package(
     data: Vec<u8>,
     app_version: &str,
     trusted: &[TrustedKey],
+    allow_new_permissions: bool,
 ) -> AppResult<Manifest> {
     let sha256 = check_package(entry, &data, trusted)?;
     // Every old release stays validly signed; only a newer one may replace a store install.
     if let Some(cur) = registry.get(&entry.id).filter(|p| p.source == "registry") {
         if parse_semver(&entry.version) < parse_semver(&cur.version) {
             return Err(bad(format!("{} {} is older than the installed {}", entry.id, entry.version, cur.version)));
+        }
+    }
+    // Same rule across uninstalls: the floor outlives the install row. Going back is `rollback`.
+    if let Some(floor) = db.plugin_version_floor(&entry.id).await? {
+        if parse_semver(&entry.version) < parse_semver(&floor) {
+            return Err(bad(format!("{} {} is older than {floor}, installed before", entry.id, entry.version)));
         }
     }
 
@@ -128,6 +136,18 @@ pub async fn install_package(
     .await
     .map_err(|e| AppError::Internal(format!("unpack task: {e}")))??;
     let manifest = checked_manifest(staging.path(), entry, app_version).await?;
+    // Judged on the signed manifest, not the catalog: an update never widens access unasked.
+    if let Some(cur) = registry.get(&entry.id) {
+        let added: Vec<&str> = manifest
+            .permissions
+            .iter()
+            .filter(|p| !cur.manifest.permissions.contains(p))
+            .map(String::as_str)
+            .collect();
+        if !added.is_empty() && !allow_new_permissions {
+            return Err(AppError::PluginPermissionsChanged(added.join(",")));
+        }
+    }
 
     // Updating keeps the outgoing version; reinstalling the same one keeps whatever was kept before.
     let prev = match registry.get(&entry.id).filter(|p| p.source == "registry") {
@@ -149,6 +169,10 @@ pub async fn install_package(
     let keep: Vec<String> = [Some(entry.version.clone()), prev.clone()].into_iter().flatten().collect();
     let signed = SignedInstall { key_id: entry.download.key_id.clone(), sha256, prev_version: prev };
     db.plugin_upsert_signed(&manifest.id, &manifest.version, &json, signed).await?;
+    let floor = db.plugin_version_floor(&manifest.id).await?;
+    if floor.is_none_or(|f| parse_semver(&manifest.version) > parse_semver(&f)) {
+        db.plugin_set_version_floor(&manifest.id, &manifest.version).await?;
+    }
     registry.reload(db).await?;
     // Old versions go last, once the DB points at the new one: a failure only leaves extra files.
     let keep: Vec<&str> = keep.iter().map(String::as_str).collect();
@@ -156,6 +180,32 @@ pub async fn install_package(
         tracing::warn!("plugin {}: old versions not removed: {e}", entry.id);
     }
     Ok(manifest)
+}
+
+/// Swaps a store install to the version it kept on disk, and keeps the one it leaves so the user
+/// can update forward again. That kept copy was verified when it was installed.
+pub async fn rollback(db: &Db, registry: &PluginRegistry, id: &str, app_version: &str) -> AppResult<Manifest> {
+    let row = db
+        .plugins_list()
+        .await?
+        .into_iter()
+        .find(|r| r.id == id && r.source == "registry")
+        .ok_or_else(|| AppError::NotFound(format!("plugin {id} is not a store install")))?;
+    let prev = row.prev_version.clone().ok_or_else(|| bad(format!("{id} has no earlier version kept")))?;
+    let dir = plugin_dir(registry.root(), id, &prev);
+    let m = Manifest::read(&dir).await?;
+    m.validate(app_version)?;
+    if m.id != id || m.version != prev {
+        return Err(bad(format!("kept files are {} {}, expected {id} {prev}", m.id, m.version)));
+    }
+    m.validate_files(&dir).await?;
+    if !m.supports(Platform::current()) {
+        return Err(bad(format!("{id} {prev} does not support this platform")));
+    }
+    let json = serde_json::to_string(&m).map_err(|e| AppError::Internal(e.to_string()))?;
+    db.plugin_rollback(id, &prev, &json, &row.version).await?;
+    registry.reload(db).await?;
+    Ok(m)
 }
 
 /// The signed package decides what is installed; it must be the plugin and version the user picked.

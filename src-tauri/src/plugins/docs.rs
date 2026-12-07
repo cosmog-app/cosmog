@@ -103,7 +103,7 @@ pub async fn write(
 
 // ── drafts ──────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct DraftMeta {
     /// Etag of the object the draft was edited from; `None` for a never-saved file.
@@ -111,9 +111,20 @@ pub struct DraftMeta {
     pub saved_at: i64,
     /// Body is age ciphertext for the bucket's recipient.
     pub encrypted: bool,
+    /// Where the draft belongs, so the browser can mark the file. `None` in drafts from older builds.
+    #[serde(default)]
+    pub account_id: Option<String>,
+    #[serde(default)]
+    pub bucket: Option<String>,
+    #[serde(default)]
+    pub key: Option<String>,
+    /// Body file name in the same dir. Each write gets a new one, so the previous draft stays
+    /// whole until the new meta lands. `None` means the older fixed `<hash>.bin`.
+    #[serde(default)]
+    pub body: Option<String>,
 }
 
-/// One draft per (plugin, account, bucket, key). The name is a hash so keys never reach the path.
+/// One draft per (plugin, account, bucket, key). The file name is a hash, so keys never reach a path.
 pub fn draft_paths(root: &Path, plugin_id: &str, account_id: &str, bucket: &str, key: &str) -> (PathBuf, PathBuf) {
     let mut h = blake3::Hasher::new();
     for part in [account_id, bucket, key] {
@@ -134,36 +145,116 @@ fn write_atomic(path: &Path, data: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&tmp, path)
 }
 
-/// Body first, meta last: a draft only counts once its meta exists.
+/// `<hash>` of a draft's `<hash>.json`.
+fn stem(json: &Path) -> String {
+    json.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn read_meta(json: &Path) -> AppResult<Option<DraftMeta>> {
+    match std::fs::read(json) {
+        Ok(m) => serde_json::from_slice(&m).map(Some).map_err(|e| AppError::Internal(format!("draft meta: {e}"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The body a meta points at; only a plain name of this draft, never a path.
+fn body_path(bin: &Path, json: &Path, meta: &DraftMeta) -> AppResult<PathBuf> {
+    let Some(name) = meta.body.as_deref() else { return Ok(bin.to_path_buf()) };
+    let ok = name.starts_with(&format!("{}.", stem(json)))
+        && name.ends_with(".bin")
+        && !name.contains(['/', '\\'])
+        && !name.contains("..");
+    if !ok {
+        return Err(AppError::Internal("draft meta names a bad body file".into()));
+    }
+    Ok(json.with_file_name(name))
+}
+
+/// New body under a fresh name, then the meta swap. A failure at any step leaves the previous
+/// draft readable; the old body is removed only after the new meta is in place.
 pub fn draft_store(bin: &Path, json: &Path, body: &[u8], meta: &DraftMeta) -> AppResult<()> {
     if let Some(dir) = bin.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let m = serde_json::to_vec(meta).map_err(|e| AppError::Internal(e.to_string()))?;
-    let _ = std::fs::remove_file(json);
-    write_atomic(bin, body)?;
-    write_atomic(json, &m)?;
+    let old = read_meta(json).ok().flatten().and_then(|m| body_path(bin, json, &m).ok());
+    let name = format!("{}.{}.bin", stem(json), uuid::Uuid::new_v4().simple());
+    let new_body = json.with_file_name(&name);
+    write_atomic(&new_body, body)?;
+    let meta = DraftMeta { body: Some(name), ..meta.clone() };
+    let m = serde_json::to_vec(&meta).map_err(|e| AppError::Internal(e.to_string()))?;
+    if let Err(e) = write_atomic(json, &m) {
+        let _ = std::fs::remove_file(&new_body);
+        return Err(e.into());
+    }
+    if let Some(old) = old.filter(|o| *o != new_body) {
+        let _ = std::fs::remove_file(old);
+    }
     Ok(())
 }
 
 pub fn draft_load(bin: &Path, json: &Path) -> AppResult<Option<(Vec<u8>, DraftMeta)>> {
-    let m = match std::fs::read(json) {
-        Ok(m) => m,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    let meta: DraftMeta = serde_json::from_slice(&m).map_err(|e| AppError::Internal(format!("draft meta: {e}")))?;
-    Ok(Some((std::fs::read(bin)?, meta)))
+    let Some(meta) = read_meta(json)? else { return Ok(None) };
+    let body = std::fs::read(body_path(bin, json, &meta)?)?;
+    Ok(Some((body, meta)))
 }
 
-pub fn draft_remove(bin: &Path, json: &Path) -> AppResult<()> {
-    for p in [json, bin] {
-        match std::fs::remove_file(p) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-            _ => {}
+/// Meta first (the draft stops counting), then every body and leftover tmp of this draft.
+pub fn draft_remove(_bin: &Path, json: &Path) -> AppResult<()> {
+    match std::fs::remove_file(json) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    let Some(dir) = json.parent() else { return Ok(()) };
+    let prefix = format!("{}.", stem(json));
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    };
+    for entry in rd.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            match std::fs::remove_file(entry.path()) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
         }
     }
     Ok(())
+}
+
+/// Every draft meta under `root`, as `(plugin_id, json path, meta)`. Unreadable metas are skipped.
+pub fn draft_list(root: &Path) -> Vec<(String, PathBuf, DraftMeta)> {
+    let mut out = Vec::new();
+    let Ok(plugins) = std::fs::read_dir(root) else { return out };
+    for p in plugins.flatten() {
+        let plugin_id = p.file_name().to_string_lossy().into_owned();
+        let Ok(files) = std::fs::read_dir(p.path()) else { continue };
+        for f in files.flatten() {
+            let path = f.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            if let Ok(Some(meta)) = read_meta(&path) {
+                out.push((plugin_id.clone(), path, meta));
+            }
+        }
+    }
+    out
+}
+
+/// Removes the drafts of an account, or of one of its buckets. They can never be reopened once
+/// the account or bucket is gone. Drafts from older builds carry no location and are kept.
+pub fn draft_purge(root: &Path, account_id: &str, bucket: Option<&str>) -> usize {
+    let mut n = 0;
+    for (_, json, meta) in draft_list(root) {
+        let hit = meta.account_id.as_deref() == Some(account_id)
+            && bucket.is_none_or(|b| meta.bucket.as_deref() == Some(b));
+        if hit && draft_remove(&json, &json).is_ok() {
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Encrypts the draft body when the bucket is encrypted, so a draft is never a plaintext copy.
@@ -211,14 +302,78 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k.excalidraw");
         assert!(draft_load(&bin, &json).unwrap().is_none());
-        let meta = DraftMeta { base_etag: Some("\"e1\"".into()), saved_at: 5, encrypted: false };
+        let meta = DraftMeta { base_etag: Some("\"e1\"".into()), saved_at: 5, ..Default::default() };
         draft_store(&bin, &json, b"v1", &meta).unwrap();
         draft_store(&bin, &json, b"v2", &meta).unwrap();
         let (body, got) = draft_load(&bin, &json).unwrap().unwrap();
         assert_eq!(body, b"v2");
-        assert_eq!(got, meta);
+        assert_eq!(got.base_etag, meta.base_etag);
+        // The first body was dropped once the second meta landed.
+        assert_eq!(std::fs::read_dir(bin.parent().unwrap()).unwrap().count(), 2);
         draft_remove(&bin, &json).unwrap();
         assert!(draft_load(&bin, &json).unwrap().is_none());
+        assert_eq!(std::fs::read_dir(bin.parent().unwrap()).unwrap().count(), 0);
         draft_remove(&bin, &json).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_write_keeps_previous_draft() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        draft_store(&bin, &json, b"v1", &DraftMeta::default()).unwrap();
+        let d = json.parent().unwrap();
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let res = draft_store(&bin, &json, b"v2", &DraftMeta::default());
+        std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (body, _) = draft_load(&bin, &json).unwrap().unwrap();
+        // Root ignores the read-only dir and the write succeeds; otherwise v1 must survive.
+        assert_eq!(body, if res.is_err() { &b"v1"[..] } else { &b"v2"[..] });
+    }
+
+    #[test]
+    fn legacy_draft_still_loads_and_removes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&bin, b"old").unwrap();
+        std::fs::write(&json, br#"{"baseEtag":null,"savedAt":1,"encrypted":false}"#).unwrap();
+        let (body, meta) = draft_load(&bin, &json).unwrap().unwrap();
+        assert_eq!(body, b"old");
+        assert!(meta.key.is_none());
+        draft_store(&bin, &json, b"new", &meta).unwrap();
+        assert!(!bin.exists(), "legacy body replaced");
+        assert_eq!(draft_load(&bin, &json).unwrap().unwrap().0, b"new");
+    }
+
+    #[test]
+    fn meta_cannot_point_outside_its_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        std::fs::write(&json, br#"{"baseEtag":null,"savedAt":1,"encrypted":false,"body":"../x.bin"}"#).unwrap();
+        assert!(draft_load(&bin, &json).is_err());
+    }
+
+    #[test]
+    fn list_and_purge_by_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |acc: &str, bkt: &str, key: &str| {
+            let (bin, json) = draft_paths(dir.path(), "p", acc, bkt, key);
+            let meta = DraftMeta {
+                account_id: Some(acc.into()), bucket: Some(bkt.into()), key: Some(key.into()), ..Default::default()
+            };
+            draft_store(&bin, &json, b"x", &meta).unwrap();
+        };
+        put("a1", "b1", "x.excalidraw");
+        put("a1", "b2", "y.excalidraw");
+        put("a2", "b1", "z.excalidraw");
+        assert_eq!(draft_list(dir.path()).len(), 3);
+        assert_eq!(draft_purge(dir.path(), "a1", Some("b2")), 1);
+        assert_eq!(draft_purge(dir.path(), "a1", None), 1);
+        let left = draft_list(dir.path());
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].2.key.as_deref(), Some("z.excalidraw"));
     }
 }

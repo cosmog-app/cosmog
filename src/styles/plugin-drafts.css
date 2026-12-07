@@ -1,0 +1,21 @@
+/* Browser marker on files with unsaved plugin edits (same dot as the editor bar). */
+.draft-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--warn);
+}
+.draft-badge-dot { flex-shrink: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+
+/* List rows squeezed by the preview pane: clip the label, keep the dot. */
+.obj-row .draft-badge { flex-shrink: 1; min-width: 7px; overflow: hidden; }
+.obj-row .draft-badge-text { white-space: nowrap; overflow: hidden; }
+
+/* Narrow columns: dot only. */
+.col-pane-item .draft-badge-text { display: none; }
+
+/* Preview pane: last saved preview of a plugin document. */
+.plugin-thumb { display: block; max-height: 220px; margin: 0 auto 10px; object-fit: contain; }

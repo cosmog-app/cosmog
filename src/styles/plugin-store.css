@@ -79,7 +79,8 @@
 .pstore-hero-name { margin: 0; color: var(--text); font-size: 20px; font-weight: 600; }
 .pstore-hero-summary { margin: 0; color: var(--text-soft); font-size: 13px; line-height: 1.5; }
 .pstore-hero-meta { color: var(--text-muted); font-size: 12px; }
-.pstore-hero-action { flex: none; }
+.pstore-hero-action { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pstore-rollback { font-size: 12px; }
 .pstore-hero-action .pstore-btn { padding: 8px 18px; font-size: 13px; }
 
 .pstore-detail {

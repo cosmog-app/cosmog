@@ -42,6 +42,7 @@ import { resumeRepicked } from "../transfers/repickSource";
 import { sourceDisplayName } from "../../utils/sourceName";
 import { useDesktopDrop } from "./folderUpload/useDesktopDrop";
 import { openWithPlugin, pluginForKey } from "../../state/plugins";
+import { hasDraft, refreshDrafts } from "../../state/pluginDrafts";
 
 export function ObjectBrowser(props: {
   accountId: string;
@@ -453,12 +454,23 @@ export function ObjectBrowser(props: {
     }
   }
 
+  // Unsaved plugin drafts in this bucket get a marker; re-read whenever the listing refreshes.
+  createEffect(() => {
+    refresh();
+    void refreshDrafts(props.accountId, props.bucket);
+  });
+  const draftIn = (key: string) => hasDraft(props.accountId, props.bucket, key);
+
   // Files a document plugin handles open in it, like images open in the image editor.
   function openWith(obj: CachedObjectMeta) {
     const p = pluginForKey(obj.key);
     if (!p) return null;
     return {
-      label: t("plugins.shell.openIn", { name: p.manifest.name }),
+      label: draftIn(obj.key)
+        ? t("plugins.draft.resume", { name: p.manifest.name })
+        : t("plugins.shell.openIn", { name: p.manifest.name }),
+      pluginId: p.id,
+      docRef: { accountId: props.accountId, bucket: props.bucket, key: obj.key },
       run: () => openWithPlugin(
         { accountId: props.accountId, bucket: props.bucket, key: obj.key },
         () => setRefresh((n) => n + 1),
@@ -693,6 +705,7 @@ export function ObjectBrowser(props: {
                     onCtxPane={(e, prefix) => setCtxMenu({ kind: "pane", x: e.clientX, y: e.clientY, prefix })}
                     refresh={refresh()}
                     isDeleting={deleting}
+                    hasDraft={draftIn}
                     pendingFolders={pendingFolders().filter((f) => {
                       const rel = f.slice(pfx.length);
                       return f.startsWith(pfx) && rel.replace(/\/$/, "").indexOf("/") === -1;
@@ -714,6 +727,7 @@ export function ObjectBrowser(props: {
           })}
           onLoadMore={browseLoadMore}
           isDeleting={deleting}
+          hasDraft={draftIn}
           hasSel={hasSel()}
           selected={selected()}
           visible={viewMode() === "list"}

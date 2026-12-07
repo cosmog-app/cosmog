@@ -131,3 +131,56 @@ impl Db {
         Ok(())
     }
 }
+
+impl Db {
+    pub async fn plugin_version_floor(&self, id: &str) -> AppResult<Option<String>> {
+        let id = id.to_owned();
+        let v = self
+            .conn
+            .call(move |c| {
+                let mut st = c.prepare("SELECT version FROM plugin_version_floor WHERE id = ?1")?;
+                let mut rows = st.query(params![id])?;
+                Ok::<_, tokio_rusqlite::Error>(match rows.next()? {
+                    Some(r) => Some(r.get::<_, String>(0)?),
+                    None => None,
+                })
+            })
+            .await?;
+        Ok(v)
+    }
+
+    /// Raises the floor to `version`; the caller has checked it is not lower.
+    pub async fn plugin_set_version_floor(&self, id: &str, version: &str) -> AppResult<()> {
+        let (id, version) = (id.to_owned(), version.to_owned());
+        self.conn
+            .call(move |c| {
+                c.execute(
+                    "INSERT INTO plugin_version_floor (id, version) VALUES (?1, ?2)
+                     ON CONFLICT(id) DO UPDATE SET version = excluded.version",
+                    params![id, version],
+                )?;
+                Ok::<_, tokio_rusqlite::Error>(())
+            })
+            .await?;
+        Ok(())
+    }
+
+    /// Points a store install at the version it kept, keeping the one it leaves for a roll forward.
+    /// Key and hash describe the package that was verified at install; a kept one has neither now.
+    pub async fn plugin_rollback(&self, id: &str, version: &str, manifest_json: &str, prev: &str) -> AppResult<()> {
+        let (id, version, json, prev) = (id.to_owned(), version.to_owned(), manifest_json.to_owned(), prev.to_owned());
+        let now = Utc::now().timestamp();
+        self.conn
+            .call(move |c| {
+                c.execute(
+                    "UPDATE plugins SET version = ?2, manifest_json = ?3, key_id = NULL, sha256 = NULL,
+                        installed_at = ?4, prev_version = ?5
+                     WHERE id = ?1 AND source = 'registry'",
+                    params![id, version, json, now, prev],
+                )?;
+                Ok::<_, tokio_rusqlite::Error>(())
+            })
+            .await?;
+        Ok(())
+    }
+}

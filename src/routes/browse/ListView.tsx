@@ -13,6 +13,7 @@ import type { PagedBrowseState } from "../../utils/usePagedBrowse";
 import Spinner from "../../utils/Spinner";
 import { t, tp } from "../../i18n";
 import { DeletingBadge } from "./DeletingBadge";
+import { DraftBadge } from "./DraftBadge";
 
 export type ListItem =
   | { kind: "folder"; sub: string }
@@ -42,6 +43,8 @@ export function ListView(props: {
   onUploadFolder?: () => void;
   pendingFolders?: string[];
   isDeleting?: (key: string) => boolean;
+  /** File holds an unsaved plugin draft. */
+  hasDraft?: (key: string) => boolean;
 }) {
   const listItems = createMemo<ListItem[]>(() => {
     const d = props.browseData;
@@ -217,6 +220,7 @@ export function ListView(props: {
                                          onChange={() => props.onToggleSel(obj().key)} />
                                   <FileIcon name={obj().basename} contentType={obj().content_type} />
                                   <span class="obj-name">{obj().basename}</span>
+                                  <Show when={props.hasDraft?.(obj().key)}><DraftBadge /></Show>
                                   <Show when={props.isDeleting?.(obj().key)}><DeletingBadge /></Show>
                                 </div>
                                 <div class="obj-type">{obj().key.endsWith("/") ? t("browse.list.folder") : fileTypeLabel(obj().basename)}</div>
