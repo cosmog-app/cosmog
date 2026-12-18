@@ -5,12 +5,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
 class MainActivity : TauriActivity() {
@@ -34,6 +36,14 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     val splash = installSplashScreen()
     splash.setKeepOnScreenCondition { !pageCommitted }
+    // Removing the splash restores the bar appearance it saved at attach time,
+    // clobbering what the page set; fade it out, then re-apply.
+    splash.setOnExitAnimationListener { provider ->
+      provider.view.animate().alpha(0f).setDuration(200L).withEndAction {
+        provider.remove()
+        applySystemBars()
+      }.start()
+    }
     enableEdgeToEdge()
     NativeBridge.initNdkContext(applicationContext)
     // Cache NW app-class GlobalRefs on this JVM thread (bug #3). Idempotent, so
@@ -78,6 +88,7 @@ class MainActivity : TauriActivity() {
 
   override fun onResume() {
     super.onResume()
+    applySystemBars()
     // Consume any boot-deferred Night Watcher resume: BootReceiver cannot start
     // the dataSync FGS at boot on A12+, so it defers to the first foreground
     // moment, which is here. No-op if nothing is pending.
@@ -148,6 +159,29 @@ class MainActivity : TauriActivity() {
     handler.post(poll)
   }
 
+  // Edge-to-edge bars are transparent over the page, so their icon colour must
+  // follow the app theme (not the system one) or it vanishes on light UI.
+  // Last value the page asked for; null until the page reports a theme.
+  @Volatile private var lightBars: Boolean? = null
+
+  private fun applySystemBars() {
+    val light = lightBars ?: return
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+      isAppearanceLightStatusBars = light
+      isAppearanceLightNavigationBars = light
+    }
+  }
+
+  // WebView injects this into every frame, plugin iframes included; the worst a
+  // plugin can do with it is flip the bar icon colour.
+  private inner class SystemBars {
+    @JavascriptInterface
+    fun setLight(light: Boolean) {
+      lightBars = light
+      runOnUiThread { applySystemBars() }
+    }
+  }
+
   // Forward the Android back button / back gesture (gesture nav + 3-button)
   // into the web layer. window.__androidBack() returns "true" when the app
   // consumed the press (closed an overlay or stepped up a level); otherwise
@@ -156,6 +190,7 @@ class MainActivity : TauriActivity() {
     // Dark ground from the first frame: the starting window is already gone by
     // the time the page paints, so an empty WebView would flash black instead.
     webView.setBackgroundColor(0xFF0C0D12.toInt())
+    webView.addJavascriptInterface(SystemBars(), "CosmogSystemBars")
     dismissSplashWhenCommitted(webView)
     val cb = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {

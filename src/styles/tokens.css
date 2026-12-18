@@ -29,6 +29,12 @@
   --elev:         #1e212b;
   --chk:          #1a1d27;
   --shadow:       0 14px 44px rgba(0,0,0,.55);
+  --shadow-xs:    none;
+  --shadow-pop:   0 10px 30px -10px rgba(0,0,0,0.7);
+  --shadow-modal: 0 20px 60px -20px rgba(0,0,0,0.7);
+  /* miller selection: whole active column, then the selected item in it */
+  --sel-pane:     color-mix(in srgb, var(--accent) 16%, transparent);
+  --sel-item:     color-mix(in srgb, var(--accent) 32%, transparent);
 
   /* borders */
   --border:        rgba(255,255,255,0.07);
@@ -67,6 +73,15 @@
   --c-code:      #84e1bc;
   --c-generic:   #8a8a96;
 
+  /* sidebar nav tile hues */
+  --nav-dashboard: #60a5fa;
+  --nav-browse:    #a78bfa;
+  --nav-transfers: #34d399;
+  --nav-nw:        #fbbf24;
+  --nav-mcp:       #f472b6;
+  --nav-plugins:   #22d3ee;
+  --nav-logs:      #fb923c;
+
   /* sizing */
   --radius:      8px;
   --radius-sm:   5px;
@@ -84,52 +99,65 @@
 }
 
 :root[data-theme="light"] {
-  /* Violet-tinted greys: no pure white, surfaces share the accent hue. */
-  --bg:           #e6e4f1;
-  --bg-elev-1:   #f1eff9;
-  --bg-elev-2:   #faf9fe;
-  --bg-hover:    #e1ddf0;
-  --bg-active:   #d6cff0;
-  --surface:     #faf9fe;
+  /* Neutral whites, hairline borders and soft shadows; violet only as accent. */
+  --bg:           #ffffff;
+  --bg-elev-1:   #fafafa;
+  --bg-elev-2:   #ffffff;
+  --bg-hover:    #f4f4f5;
+  --bg-active:   #ededf0;
+  --surface:     #ffffff;
 
-  --panel:        #f2f0fa;
-  --panel-2:      #e9e6f4;
-  --elev:         #fbfaff;
-  --chk:          #e2def1;
-  --shadow:       0 14px 44px rgba(40,20,80,.16);
+  --panel:        #fafafa;
+  --panel-2:      #f2f2f4;
+  --elev:         #ffffff;
+  --chk:          #f2f2f4;
+  --shadow:       0 12px 32px rgba(16,24,40,.10), 0 2px 6px rgba(16,24,40,.05);
+  --shadow-xs:    0 1px 2px rgba(16,24,40,.05);
+  --shadow-pop:   0 12px 28px -6px rgba(16,24,40,.14), 0 2px 6px rgba(16,24,40,.06);
+  --shadow-modal: 0 24px 64px -16px rgba(16,24,40,.22);
+  --sel-pane:     #f7f7f8;
+  --sel-item:     color-mix(in srgb, var(--accent) 20%, #ffffff);
 
-  --border:        rgba(20,10,40,0.11);
-  --border-2:      rgba(20,10,40,0.18);
-  --border-strong: rgba(20,10,40,0.20);
-  --border-focus:  rgba(139,63,240,0.4);
+  --border:        rgba(9,9,11,0.08);
+  --border-2:      rgba(9,9,11,0.12);
+  --border-strong: rgba(9,9,11,0.12);
+  --border-focus:  rgba(124,58,237,0.45);
 
-  --text:         #17131f;
-  --text-soft:    #3d3548;
-  --text-muted:   #615a70;
-  --text-faint:   #938da3;
-  --muted:        #615a70;
-  --faint:        #938da3;
+  --text:         #18181b;
+  --text-soft:    #3f3f46;
+  --text-muted:   #6b6b76;
+  --text-faint:   #a1a1aa;
+  --muted:        #6b6b76;
+  --faint:        #a1a1aa;
 
-  --accent:       #8b3ff0;
-  --accent-soft:  rgba(139,63,240,0.10);
-  --accent-line:  #8b3ff0;
+  --accent:       #7c3aed;
+  --accent-soft:  rgba(124,58,237,0.08);
+  --accent-line:  #7c3aed;
   --ok:           #16a34a;
   --warn:         #d97706;
   --err:          #dc2626;
   --info:         #2563eb;
-  --green:        #1a7f37;
-  --red:          #cf222e;
-  --amber:        #9a6700;
-  --blue:         #0969da;
+  --green:        #15803d;
+  --red:          #dc2626;
+  --amber:        #b45309;
+  --blue:         #2563eb;
 
-  --c-folder:    #d4a017;
-  --c-image:     #2563eb;
-  --c-video:     #dc2626;
-  --c-audio:     #7c3aed;
-  --c-doc:       #475569;
-  --c-archive:   #92400e;
-  --c-code:      #059669;
-  --c-generic:   #64748b;
+  --c-folder:    #e0a82e;
+  --c-image:     #3b82f6;
+  --c-video:     #ef4444;
+  --c-audio:     #8b5cf6;
+  --c-doc:       #64748b;
+  --c-archive:   #a16207;
+  --c-code:      #10b981;
+  --c-generic:   #71717a;
+
+  --nav-dashboard: #3b82f6;
+  --nav-browse:    #7c3aed;
+  --nav-transfers: #10b981;
+  --nav-nw:        #f59e0b;
+  --nav-mcp:       #ec4899;
+  --nav-plugins:   #06b6d4;
+  --nav-logs:      #f97316;
 }
 
 html, body, #root {

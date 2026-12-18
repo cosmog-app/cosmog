@@ -58,6 +58,11 @@
   color: var(--faint);
 }
 .chip.active .chip-count { color: var(--muted); }
+/* status hue on the count so the tabs read at a glance */
+.chip[data-f="active"] .chip-count { color: var(--info); }
+.chip[data-f="done"]   .chip-count { color: var(--ok); }
+.chip[data-f="failed"] .chip-count { color: var(--err); }
+.chip.active { box-shadow: var(--shadow-xs); }
 .transfer-clear-btn {
   font-size: 12px;
   height: 32px;

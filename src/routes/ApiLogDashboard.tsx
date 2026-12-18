@@ -195,9 +195,10 @@ function DashStat(stat: {
   lbl: string;
   infoKey: InfoKey;
   class?: string;
+  tone?: "blue" | "cyan" | "amber" | "green";
 }) {
   return (
-    <div class={`api-dash-stat${stat.class ? ` ${stat.class}` : ""}`}>
+    <div class={`api-dash-stat${stat.tone ? ` tone-${stat.tone}` : ""}${stat.class ? ` ${stat.class}` : ""}`}>
       <div class="api-dash-stat-top">
         <span class="api-dash-stat-val">{stat.val}</span>
         <DashInfoBtn infoKey={stat.infoKey} size={13} class="api-dash-stat-info-btn" />
@@ -574,20 +575,24 @@ export function ApiLogDashboard(props: { active: boolean }) {
                     <DashStat
                       val={s().by_account.length.toLocaleString(language())}
                       lbl={t("logs.dash.statAccounts")}
+                      tone="blue"
                       infoKey="accounts"
                     />
                     <DashStat
                       val={s().by_operation.length.toLocaleString(language())}
                       lbl={t("logs.dash.statOps")}
+                      tone="cyan"
                       infoKey="operation-types"
                     />
                     <DashStat
                       val={formatMs(s().avg_duration_ms)}
                       lbl={t("logs.dash.statLatency")}
+                      tone="amber"
                       infoKey="latency"
                     />
                     <DashStat
                       class={s().error_count > 0 ? "api-dash-stat-err" : undefined}
+                      tone={s().error_count > 0 ? undefined : "green"}
                       val={errorRate()}
                       lbl={tp("logs.dash.statErrors", s().error_count)}
                       infoKey="errors"

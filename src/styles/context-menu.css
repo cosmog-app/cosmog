@@ -7,7 +7,7 @@
   border-radius: 7px;
   padding: 4px;
   min-width: 180px;
-  box-shadow: 0 10px 30px -10px rgba(0,0,0,0.7);
+  box-shadow: var(--shadow-pop);
   z-index: 150;
   display: flex; flex-direction: column;
 }
@@ -22,7 +22,7 @@
   white-space: nowrap;
 }
 .context-item:hover { background: var(--bg-hover); color: var(--text); }
-.context-item.danger:hover { color: var(--err); background: #2d0a0a40; }
+.context-item.danger:hover { color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent); }
 .context-item:disabled { opacity: 0.4; cursor: not-allowed; }
 .context-item-icon { width: 14px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
 .context-sep { height: 1px; background: var(--border); margin: 4px 2px; }

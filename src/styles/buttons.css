@@ -9,9 +9,9 @@
   display: flex; align-items: center; gap: 8px;
 }
 .status-msg.loading { color: var(--text-muted); }
-.status-msg.ok      { color: var(--ok);  border-color: #16653480; background: #052e1640; }
-.status-msg.err     { color: var(--err); border-color: #7f1d1d80; background: #2d0a0a40; word-break: break-word; }
-.status-msg.warn    { color: var(--warn); border-color: #b4530980; background: #2e1a0240; }
+.status-msg.ok      { color: var(--ok);  border-color: color-mix(in srgb, var(--ok) 35%, transparent);  background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.status-msg.err     { color: var(--err); border-color: color-mix(in srgb, var(--err) 35%, transparent); background: color-mix(in srgb, var(--err) 9%, transparent); word-break: break-word; }
+.status-msg.warn    { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); }
 
 /* ── buttons ────────────────────────────────────────────────────────────── */
 
@@ -35,6 +35,7 @@
   background: var(--bg-elev-2);
   border: 1px solid var(--border-strong);
   border-radius: 7px;
+  box-shadow: var(--shadow-xs);
   color: var(--text);
   font: inherit; font-size: 14px;
   cursor: pointer;

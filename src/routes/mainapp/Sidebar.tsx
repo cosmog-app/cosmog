@@ -108,6 +108,7 @@ export function Sidebar(props: {
           {(item) => (
             <button
               class={`sidebar-item ${currentView() === item.view ? "active" : ""}`}
+              data-view={item.view}
               onClick={() => { setCurrentView(item.view); props.onCloseMobile?.(); }}
 
               aria-label={item.label()}

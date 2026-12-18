@@ -148,7 +148,7 @@
 .sidebar-item:hover { color: var(--text); background: var(--accent-soft); }
 .sidebar-item.active {
   color: var(--text-soft);
-  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--sel-item);
 }
 
 .sidebar-item-icon {
@@ -159,6 +159,18 @@
 }
 .sidebar-item-icon .icon { width: 16px; height: 16px; }
 .sidebar-item.active .sidebar-item-icon { color: var(--accent); }
+
+/* Each nav icon carries its own hue, in both themes. */
+.sidebar-item { --tile: var(--c-generic); }
+.sidebar-item[data-view="dashboard"]     { --tile: var(--nav-dashboard); }
+.sidebar-item[data-view="browse"]        { --tile: var(--nav-browse); }
+.sidebar-item[data-view="transfers"]     { --tile: var(--nav-transfers); }
+.sidebar-item[data-view="night-watcher"] { --tile: var(--nav-nw); }
+.sidebar-item[data-view="mcp"]           { --tile: var(--nav-mcp); }
+.sidebar-item[data-view="plugins"]       { --tile: var(--nav-plugins); }
+.sidebar-item[data-view="logs"]          { --tile: var(--nav-logs); }
+.sidebar-item .sidebar-item-icon,
+.sidebar-item.active .sidebar-item-icon { color: var(--tile); }
 
 .sidebar-item-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-item-badge {
@@ -221,7 +233,7 @@
   width: 100%;
 }
 .sidebar-bucket-item:hover { color: var(--text); background: var(--accent-soft); }
-.sidebar-bucket-item.active { color: var(--text-soft); background: color-mix(in srgb, var(--accent) 32%, transparent); }
+.sidebar-bucket-item.active { color: var(--text-soft); background: var(--sel-item); }
 .sidebar-bucket-icon { color: var(--c-folder); flex-shrink: 0; display: inline-flex; }
 .sidebar-bucket-icon.is-encrypted { color: var(--accent); }
 .sidebar-bucket-name { flex: 1; overflow: hidden; text-overflow: ellipsis; }

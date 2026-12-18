@@ -177,19 +177,19 @@ export default function Transfers() {
       <div class="transfer-filterbar">
         <h2 class="transfer-filterbar-title">{t("transfers.title")}</h2>
         <div class="filter-chips">
-          <button class={`chip ${filter() === "all"    ? "active" : ""}`} onClick={() => setFilter("all")}>
+          <button class={`chip ${filter() === "all"    ? "active" : ""}`} data-f="all" onClick={() => setFilter("all")}>
             {t("transfers.filter.all")} <span class="chip-count">{counts().all}</span>
           </button>
-          <button class={`chip ${filter() === "active" ? "active" : ""}`} onClick={() => setFilter("active")}>
+          <button class={`chip ${filter() === "active" ? "active" : ""}`} data-f="active" onClick={() => setFilter("active")}>
             {t("transfers.filter.active")} <span class="chip-count">{counts().active}</span>
           </button>
-          <button class={`chip ${filter() === "done"   ? "active" : ""}`} onClick={() => setFilter("done")}>
+          <button class={`chip ${filter() === "done"   ? "active" : ""}`} data-f="done" onClick={() => setFilter("done")}>
             {t("transfers.filter.done")} <span class="chip-count">{counts().done}</span>
           </button>
-          <button class={`chip ${filter() === "failed" ? "active" : ""}`} onClick={() => setFilter("failed")}>
+          <button class={`chip ${filter() === "failed" ? "active" : ""}`} data-f="failed" onClick={() => setFilter("failed")}>
             {t("transfers.filter.failed")} <span class="chip-count">{counts().failed}</span>
           </button>
-          <button class={`chip ${filter() === "canceled" ? "active" : ""}`} onClick={() => setFilter("canceled")}>
+          <button class={`chip ${filter() === "canceled" ? "active" : ""}`} data-f="canceled" onClick={() => setFilter("canceled")}>
             {t("transfers.filter.canceled")} <span class="chip-count">{counts().canceled}</span>
           </button>
         </div>

@@ -271,6 +271,17 @@
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%);
 }
 
+/* Toned tiles: a hue wash plus a coloured label. */
+.api-dash-stat.tone-blue  { --stat-hue: var(--nav-dashboard); }
+.api-dash-stat.tone-cyan  { --stat-hue: var(--nav-plugins); }
+.api-dash-stat.tone-amber { --stat-hue: var(--nav-nw); }
+.api-dash-stat.tone-green { --stat-hue: var(--nav-transfers); }
+.api-dash-stat[class*="tone-"]::before {
+  opacity: 1;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--stat-hue) 13%, transparent), transparent 65%);
+}
+.api-dash-stat[class*="tone-"] .api-dash-stat-lbl { color: var(--stat-hue); }
+
 .api-dash-stat-err::before {
   background: linear-gradient(135deg, color-mix(in srgb, var(--err) 22%, transparent), transparent 60%);
 }

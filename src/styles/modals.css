@@ -24,7 +24,7 @@
   width: 100%;
   max-width: 420px;
   display: flex; flex-direction: column; gap: 12px;
-  box-shadow: 0 20px 60px -20px rgba(0,0,0,0.7);
+  box-shadow: var(--shadow-modal);
   max-height: 90vh;
   overflow-y: auto;
 }

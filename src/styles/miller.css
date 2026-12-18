@@ -21,7 +21,7 @@
 }
 
 .col-pane-active {
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  background: var(--sel-pane);
 }
 
 .col-pane-item {
@@ -43,7 +43,7 @@
 /* keep focus ring inside the 30px box so it can't bleed into the next row */
 .col-pane-item:focus { outline: none; }
 .col-pane-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.col-pane-item.selected { background: color-mix(in srgb, var(--accent) 32%, transparent); color: var(--text); }
+.col-pane-item.selected { background: var(--sel-item); color: var(--text); }
 .col-pane-item.selected .col-pane-chev { color: var(--muted); }
 
 .col-pane-name {
