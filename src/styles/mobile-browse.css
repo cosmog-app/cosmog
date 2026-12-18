@@ -244,7 +244,9 @@
   /* Kebab (child 6) owns the last column. Height stays within the 30px row so
      it never overflows into the neighbouring row; width keeps a wide tap area. */
   .obj-kebab { display: inline-flex !important; }
-  .obj-kebab.icon-btn { width: 34px; height: 28px; }
+  /* min-height:0 beats the mobile .icon-btn 36px floor; borderless like .col-kebab
+     so adjacent rows don't read as stacked boxes. */
+  .obj-kebab.icon-btn { width: 34px; height: 28px; min-height: 0; border: none; }
 
   /* table-view variant */
   .table-header {
