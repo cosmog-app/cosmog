@@ -67,6 +67,15 @@ function fakeBroker() {
 const draft = (text: string, baseEtag = "e1") =>
   ({ meta: { baseEtag, savedAt: 1, encrypted: false }, bytes: enc(text) });
 
+/** Drafts on disk by slot; a value of Error means the draft can't be opened. */
+function drafts(slots: { 0?: ReturnType<typeof draft> | Error; 1?: ReturnType<typeof draft> | Error }) {
+  api.pluginDraftGet.mockImplementation(async (_id: string, _ref: PluginDocRef, slot = 0) => {
+    const d = slots[slot as 0 | 1];
+    if (d instanceof Error) throw d;
+    return d ?? null;
+  });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   api.pluginDocRead.mockResolvedValue({ meta: { etag: "e1", contentType: null, lastModified: null }, bytes: enc("stored") });
@@ -85,7 +94,7 @@ async function open() {
 
 describe("restore prompt", () => {
   it("restoring loads the draft and marks the tab dirty", async () => {
-    api.pluginDraftGet.mockResolvedValue(draft("unsaved"));
+    drafts({ 0: draft("unsaved") });
     api.confirmDialog.mockResolvedValue(true);
     const { tab, b } = await open();
     expect(dec(b.load.mock.calls[0][0].bytes)).toBe("unsaved");
@@ -93,45 +102,80 @@ describe("restore prompt", () => {
   });
 
   it("dismissing keeps the draft through a clean close", async () => {
-    api.pluginDraftGet.mockResolvedValue(draft("unsaved"));
+    drafts({ 0: draft("unsaved") });
     api.confirmDialog.mockResolvedValue(null);
     const { tab, b } = await open();
     expect(dec(b.load.mock.calls[0][0].bytes)).toBe("stored");
     expect(await tab.hasChanges()).toBe(false);
     await tab.discard();
-    expect(api.pluginDraftClear).not.toHaveBeenCalled();
+    expect(api.pluginDraftClear).not.toHaveBeenCalledWith("excalidraw", ref, 0);
   });
 
-  it("dismissing never overwrites the old draft with new edits", async () => {
+  it("dismissing backs new edits up beside the old draft, never over it", async () => {
     vi.useFakeTimers();
     try {
-      api.pluginDraftGet.mockResolvedValue(draft("unsaved"));
+      drafts({ 0: draft("unsaved") });
       api.confirmDialog.mockResolvedValue(null);
       const { tab, edit } = await open();
       edit("new edits");
       tab.onPluginDirty(true);
       await vi.advanceTimersByTimeAsync(6_000);
-      await tab.flushDraft();
-      expect(api.pluginDraftPut).not.toHaveBeenCalled();
+      expect(await tab.flushDraft()).toBe(true);
+      const slots = api.pluginDraftPut.mock.calls.map((c) => c[1].slot);
+      expect(slots.length).toBeGreaterThan(0);
+      expect(slots.every((s) => s === 1)).toBe(true);
+      // Closing without saving drops only the new backup; the undecided one stays marked.
+      await tab.discard();
+      expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref, 1);
+      expect(api.pluginDraftClear).not.toHaveBeenCalledWith("excalidraw", ref, 0);
+      expect(api.noteDraft).toHaveBeenLastCalledWith(ref, true);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("discarding in the prompt clears the draft", async () => {
-    api.pluginDraftGet.mockResolvedValue(draft("unsaved"));
-    api.confirmDialog.mockResolvedValue(false);
-    await open();
-    expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref);
+  it("offers the newer slot first and leaves the older one for later", async () => {
+    drafts({ 0: draft("older"), 1: draft("newer") });
+    api.confirmDialog.mockResolvedValue(true);
+    const { tab, b, edit } = await open();
+    expect(api.confirmDialog).toHaveBeenCalledTimes(1);
+    expect(dec(b.load.mock.calls[0][0].bytes)).toBe("newer");
+    edit("newer, then more");
+    tab.onPluginDirty(true);
+    await tab.save();
+    expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref, 1);
+    expect(api.pluginDraftClear).not.toHaveBeenCalledWith("excalidraw", ref, 0);
   });
 
-  it("an unreadable draft is kept and the user is told", async () => {
-    api.pluginDraftGet.mockRejectedValue(wire("keyring"));
-    const { tab } = await open();
+  it("with both slots undecided it writes nothing and says so", async () => {
+    drafts({ 0: draft("older"), 1: draft("newer") });
+    api.confirmDialog.mockResolvedValue(null);
+    const { tab, edit } = await open();
+    expect(api.warn).toHaveBeenCalledWith("plugins.draft.blocked");
+    edit("typed");
+    tab.onPluginDirty(true);
+    expect(await tab.flushDraft()).toBe(false);
+    expect(api.pluginDraftPut).not.toHaveBeenCalled();
+  });
+
+  it("discarding in the prompt clears the draft", async () => {
+    drafts({ 0: draft("unsaved") });
+    api.confirmDialog.mockResolvedValue(false);
+    await open();
+    expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref, 0);
+  });
+
+  it("an unreadable draft is kept, the user is told, and edits still back up", async () => {
+    drafts({ 0: wire("keyring") });
+    const { tab, edit } = await open();
     expect(tab.status()).toBe("ready");
     expect(api.warn).toHaveBeenCalled();
+    edit("typed");
+    tab.onPluginDirty(true);
+    expect(await tab.flushDraft()).toBe(true);
+    expect(api.pluginDraftPut.mock.calls[0][1].slot).toBe(1);
     await tab.discard();
-    expect(api.pluginDraftClear).not.toHaveBeenCalled();
+    expect(api.pluginDraftClear).not.toHaveBeenCalledWith("excalidraw", ref, 0);
   });
 });
 
@@ -141,7 +185,7 @@ describe("drafts", () => {
     edit("typed");
     tab.onPluginDirty(true);
     await tab.flushDraft();
-    expect(api.pluginDraftPut).toHaveBeenCalledWith("excalidraw", { ...ref, baseEtag: "e1" }, expect.anything());
+    expect(api.pluginDraftPut).toHaveBeenCalledWith("excalidraw", { ...ref, baseEtag: "e1", slot: 0 }, expect.anything());
     expect(api.noteDraft).toHaveBeenCalledWith(ref, true);
   });
 
@@ -180,7 +224,7 @@ describe("save", () => {
     expect(await tab.save()).toBe(true);
     expect(api.pluginDocWrite.mock.calls[0][0]).toMatchObject({ ...ref, ifMatch: "e1", create: false });
     expect(b.saved).toHaveBeenCalled();
-    expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref);
+    expect(api.pluginDraftClear).toHaveBeenCalledWith("excalidraw", ref, 0);
   });
 
   it("overwrite after a conflict uses the current etag", async () => {

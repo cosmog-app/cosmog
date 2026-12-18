@@ -68,7 +68,9 @@ export default {
   "plugins.draft.badgeTitle": "Has unsaved changes kept on this device. Open it to restore and save them.",
   "plugins.draft.resume": "Resume unsaved changes in {name}",
   "plugins.draft.unreadable": "Unsaved changes to {name} could not be opened right now. They are kept for next time.",
+  "plugins.draft.blocked": "Edits to {name} aren't being backed up: restore or discard its earlier drafts first (close and reopen the file).",
   "plugins.shell.history": "Version history",
   "plugins.shell.readOnly": "Read only",
   "plugins.shell.readOnlyBody": "You can't save to this bucket. Your changes are kept on this device as a draft.",
+  "plugins.shell.readOnlyNoDraft": "You can't save to this bucket, and these changes could not be kept as a draft. Copy them elsewhere before closing.",
 } satisfies Messages;

@@ -1,6 +1,6 @@
 import { createEffect, onCleanup } from "solid-js";
 import { appCloseQuits } from "../../api/folderUpload";
-import { appSetQuitGuard } from "../../api/plugins";
+import { appQuitAck, appSetQuitGuard } from "../../api/plugins";
 import { nwQuitBackground } from "../../api/nightWatcher";
 import { movingFolderJobs } from "../../state/folderJobs";
 import { closeDocForQuit, openDoc } from "../../state/plugins";
@@ -24,6 +24,10 @@ export function useCloseGuard() {
   let unlisten: (() => void) | null = null;
   let pending = false;
   let asking = false;
+  // A tray Quit that arrived while another prompt was open; run once that prompt ends.
+  let quitQueued = false;
+  // A quit prompt is up: a repeat Quit is the same request, answered by that prompt.
+  let quitting = false;
 
   async function shouldClose(): Promise<boolean> {
     const quits = await appCloseQuits().catch(() => null);
@@ -65,7 +69,7 @@ export function useCloseGuard() {
         asking = true;
         try {
           if (await shouldClose()) await closeUnguarded(win);
-        } finally { asking = false; sync(); }
+        } finally { asking = false; sync(); void runQueuedQuit(); }
       });
       if (!needed()) release(fn); else unlisten = fn;
     } catch { /* no window API: close behaves as before */ }
@@ -80,6 +84,16 @@ export function useCloseGuard() {
     if (!need && unlisten && !asking) { release(unlisten); unlisten = null; }
   }
 
+  async function runQueuedQuit() {
+    if (!quitQueued || asking) return;
+    quitQueued = false;
+    asking = true;
+    quitting = true;
+    try {
+      if (await closeDocForQuit().catch(() => false)) await nwQuitBackground();
+    } finally { asking = false; quitting = false; }
+  }
+
   createEffect(sync);
   onCleanup(() => { if (unlisten) release(unlisten); unlisten = null; });
 
@@ -87,12 +101,11 @@ export function useCloseGuard() {
   createEffect(() => { void appSetQuitGuard(openDoc() !== null).catch(() => {}); });
   let unlistenQuit: (() => void) | null = null;
   void import("@tauri-apps/api/event")
-    .then(({ listen }) => listen("app-quit-requested", async () => {
-      if (asking) return;
-      asking = true;
-      try {
-        if (await closeDocForQuit().catch(() => false)) await nwQuitBackground();
-      } finally { asking = false; }
+    .then(({ listen }) => listen("app-quit-requested", () => {
+      void appQuitAck().catch(() => {});
+      if (quitting) return;
+      quitQueued = true;
+      void runQueuedQuit();
     }))
     .then((fn) => { unlistenQuit = fn; })
     .catch(() => {});

@@ -117,10 +117,13 @@ pub async fn plugin_template(registry: State<'_, PluginRegistry>, plugin_id: Str
 
 // ── drafts ──────────────────────────────────────────────────────────────────
 
-fn draft_paths(registry: &PluginRegistry, plugin_id: &str, account_id: &str, bucket: &str, key: &str) -> AppResult<(std::path::PathBuf, std::path::PathBuf)> {
+fn draft_paths(registry: &PluginRegistry, plugin_id: &str, account_id: &str, bucket: &str, key: &str, slot: u8) -> AppResult<(std::path::PathBuf, std::path::PathBuf)> {
     // Only installed ids, which the manifest validator keeps path-safe.
     plugin(registry, plugin_id)?;
-    Ok(docs::draft_paths(&registry.drafts_root(), plugin_id, account_id, bucket, key))
+    if slot > docs::MAX_DRAFT_SLOT {
+        return Err(AppError::InvalidInput(format!("draft slot {slot}")));
+    }
+    Ok(docs::draft_paths(&registry.drafts_root(), plugin_id, account_id, bucket, key, slot))
 }
 
 /// Framed `DraftMeta` + plaintext, or an empty body when there is no draft.
@@ -132,8 +135,9 @@ pub async fn plugin_draft_get(
     account_id: String,
     bucket: String,
     key: String,
+    slot: Option<u8>,
 ) -> AppResult<Response> {
-    let (bin, json) = draft_paths(&registry, &plugin_id, &account_id, &bucket, &key)?;
+    let (bin, json) = draft_paths(&registry, &plugin_id, &account_id, &bucket, &key, slot.unwrap_or(0))?;
     let Some((body, meta)) = tokio::task::spawn_blocking(move || docs::draft_load(&bin, &json))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))??
@@ -153,6 +157,8 @@ struct DraftPutMeta {
     key: String,
     #[serde(default)]
     base_etag: Option<String>,
+    #[serde(default)]
+    slot: u8,
 }
 
 #[tracing::instrument(skip_all, err)]
@@ -167,7 +173,7 @@ pub async fn plugin_draft_put(
     if body.len() > docs::MAX_DOC_BYTES {
         return Err(AppError::EntityTooLarge(format!("draft is {} bytes", body.len())));
     }
-    let (bin, json) = draft_paths(&registry, &m.plugin_id, &m.account_id, &m.bucket, &m.key)?;
+    let (bin, json) = draft_paths(&registry, &m.plugin_id, &m.account_id, &m.bucket, &m.key, m.slot)?;
     let (sealed, encrypted) = docs::seal_draft(&state, &m.account_id, &m.bucket, body).await?;
     let meta = DraftMeta {
         base_etag: m.base_etag,
@@ -191,8 +197,9 @@ pub async fn plugin_draft_clear(
     account_id: String,
     bucket: String,
     key: String,
+    slot: Option<u8>,
 ) -> AppResult<()> {
-    let (bin, json) = draft_paths(&registry, &plugin_id, &account_id, &bucket, &key)?;
+    let (bin, json) = draft_paths(&registry, &plugin_id, &account_id, &bucket, &key, slot.unwrap_or(0))?;
     tokio::task::spawn_blocking(move || docs::draft_remove(&bin, &json))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?
@@ -234,7 +241,13 @@ pub async fn plugin_draft_count(registry: State<'_, PluginRegistry>, plugin_id: 
     let all = tokio::task::spawn_blocking(move || docs::draft_list(&root))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    Ok(all.iter().filter(|(p, _, _)| *p == plugin_id).count())
+    // Per document, not per file: one document can hold a draft in each slot.
+    let docs: std::collections::HashSet<_> = all
+        .iter()
+        .filter(|(p, _, _)| *p == plugin_id)
+        .map(|(_, path, m)| (m.account_id.clone(), m.bucket.clone(), m.key.clone().or_else(|| Some(path.display().to_string()))))
+        .collect();
+    Ok(docs.len())
 }
 
 /// Best effort: a leftover draft or thumbnail only costs disk space.
@@ -280,7 +293,7 @@ pub async fn plugin_thumb_put(
         return Err(AppError::InvalidInput("thumbnail must be a PNG under 1 MB".into()));
     }
     plugin(&registry, &m.plugin_id)?;
-    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &m.plugin_id, &m.account_id, &m.bucket, &m.key);
+    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &m.plugin_id, &m.account_id, &m.bucket, &m.key, 0);
     // An encrypted bucket's preview is sealed like its drafts: a picture of the content is content.
     let (sealed, encrypted) = docs::seal_draft(&state, &m.account_id, &m.bucket, body).await?;
     let meta = DraftMeta {
@@ -309,7 +322,7 @@ pub async fn plugin_thumb_get(
     etag: String,
 ) -> AppResult<Response> {
     plugin(&registry, &plugin_id)?;
-    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &plugin_id, &account_id, &bucket, &key);
+    let (bin, json) = docs::draft_paths(&registry.thumbs_root(), &plugin_id, &account_id, &bucket, &key, 0);
     let Some((body, meta)) = tokio::task::spawn_blocking(move || docs::draft_load(&bin, &json))
         .await
         .map_err(|e| AppError::Internal(e.to_string()))??

@@ -92,13 +92,13 @@ pub async fn install(
     entry: &StoreEntry,
     app_version: &str,
     progress: impl FnMut(u64, Option<u64>),
-    allow_new_permissions: bool,
+    approved_permissions: &[String],
 ) -> AppResult<Manifest> {
     if entry.download.size > MAX_PACKAGE_BYTES {
         return Err(AppError::EntityTooLarge(format!("{} package is too large", entry.id)));
     }
     let data = super::http::get(&entry.download.url, entry.download.size, progress).await?;
-    install_package(db, registry, entry, data, app_version, keys::TRUSTED_KEYS, allow_new_permissions).await
+    install_package(db, registry, entry, data, app_version, keys::TRUSTED_KEYS, approved_permissions).await
 }
 
 /// Everything after the download; separate so tests can feed a package without network.
@@ -109,7 +109,8 @@ pub async fn install_package(
     data: Vec<u8>,
     app_version: &str,
     trusted: &[TrustedKey],
-    allow_new_permissions: bool,
+    // Permissions the user approved for this update; any other addition is refused.
+    approved_permissions: &[String],
 ) -> AppResult<Manifest> {
     let sha256 = check_package(entry, &data, trusted)?;
     // Every old release stays validly signed; only a newer one may replace a store install.
@@ -144,7 +145,8 @@ pub async fn install_package(
             .filter(|p| !cur.manifest.permissions.contains(p))
             .map(String::as_str)
             .collect();
-        if !added.is_empty() && !allow_new_permissions {
+        // The approval is for a set, not a blank cheque: the catalog may have moved since the prompt.
+        if added.iter().any(|p| !approved_permissions.iter().any(|a| a == p)) {
             return Err(AppError::PluginPermissionsChanged(added.join(",")));
         }
     }

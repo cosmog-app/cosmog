@@ -67,7 +67,9 @@ export default {
   "plugins.draft.badgeTitle": "このデバイスに未保存の変更があります。開いて復元し、保存してください。",
   "plugins.draft.resume": "{name} で未保存の変更を再開",
   "plugins.draft.unreadable": "{name} の未保存の変更を今は開けません。次回のために保持されます。",
+  "plugins.draft.blocked": "{name} の編集はバックアップされていません。先に以前の下書きを復元または破棄してください（ファイルを閉じて開き直してください）。",
   "plugins.shell.history": "バージョン履歴",
   "plugins.shell.readOnly": "読み取り専用",
   "plugins.shell.readOnlyBody": "このバケットには保存できません。変更は下書きとしてこのデバイスに保持されます。",
+  "plugins.shell.readOnlyNoDraft": "このバケットには保存できず、変更を下書きとして保持できませんでした。閉じる前に別の場所へコピーしてください。",
 } satisfies Partial_;

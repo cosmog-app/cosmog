@@ -62,7 +62,7 @@ async function updatePlugins() {
       setUpdatingPlugin(e.id);
       try {
         // Never widens access on its own: such an update waits for the user on the Plugins page.
-        const m = await pluginInstall(e.id, false);
+        const m = await pluginInstall(e.id);
         // Before the flag clears: an open must never see the old version once its files are gone.
         await refreshPlugins();
         toast.ok(t("plugins.update.done", { name: m.manifest.name, version: m.version }));

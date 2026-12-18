@@ -6,6 +6,7 @@ import type { Broker } from "../broker";
 import type { InstalledPlugin, PluginDocRef } from "../../types";
 import {
   pluginDocRead, pluginDocWrite, pluginDraftClear, pluginDraftGet, pluginDraftPut, pluginThumbPut,
+  type DraftSlot,
 } from "../../api/plugins";
 import { headObject } from "../../api/objects";
 import { confirmDialog } from "../../state/confirm";
@@ -53,9 +54,12 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
   let drafting: Promise<void> | null = null;
   // Hash of what the editor showed when loaded or last saved; backs up the plugin's dirty flag.
   let savedHash: string | null = null;
-  // A draft the user hasn't decided on (dialog dismissed) or that can't be opened right now
-  // (keychain locked): this session never overwrites or deletes it; the next open asks again.
-  let keepDraft = false;
+  // Where this session backs up edits. A draft the user hasn't decided on (dialog dismissed) or
+  // can't open right now (keychain locked) is never overwritten, so edits go to the other slot;
+  // null when both slots hold such drafts and there is nowhere left to write.
+  let writeSlot: DraftSlot | null = 0;
+  // Slot 0 holds an undecided draft that outlives this session.
+  let slot0Held = false;
 
   const dirty = () => pluginDirty() || restored();
   const name = () => basename(ref().key);
@@ -89,26 +93,42 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
       let fromDraft = false;
       // A draft that can't be read (keychain locked, key rotated, corrupt file) must not block
       // the document, and must not be lost either: it stays for a later open.
-      const draft = await pluginDraftGet(plugin.id, ref()).catch((e) => {
+      const read = (slot: DraftSlot) => pluginDraftGet(plugin.id, ref(), slot).catch((e) => {
         console.warn("plugin draft unreadable", e);
-        keepDraft = true;
         toast.warn(t("plugins.draft.unreadable", { name: name() }));
-        return null;
+        return "unreadable" as const;
       });
-      if (draft) {
-        const choice = await askRestore(draft.meta.savedAt, draft.meta.baseEtag !== etag);
+      type Draft = Awaited<ReturnType<typeof pluginDraftGet>>;
+      const offer = async (slot: DraftSlot, d: Draft | "unreadable"): Promise<"none" | "restored" | "kept"> => {
+        if (!d) return "none";
+        if (d === "unreadable") return "kept";
+        const choice = await askRestore(d.meta.savedAt, d.meta.baseEtag !== etag);
         if (choice === true) {
-          bytes = draft.bytes;
+          bytes = d.bytes;
           // Saving a draft made on an older version must hit the conflict path.
-          etag = draft.meta.baseEtag;
+          etag = d.meta.baseEtag;
           fromDraft = true;
-        } else if (choice === false) {
-          await pluginDraftClear(plugin.id, ref());
-          noteDraft(ref(), false);
-        } else {
-          keepDraft = true;
+          return "restored";
         }
+        if (choice === false) {
+          await pluginDraftClear(plugin.id, ref(), slot);
+          return "none";
+        }
+        return "kept";
+      };
+      // Slot 1 was written after slot 0 was set aside, so it is the newer one: offer it first.
+      const s1 = await offer(1, await read(1));
+      if (s1 === "none") {
+        const s0 = await offer(0, await read(0));
+        slot0Held = s0 === "kept";
+        writeSlot = slot0Held ? 1 : 0;
+      } else {
+        // Slot 0 is not offered beside a newer draft; it waits for a later open.
+        slot0Held = (await read(0)) !== null;
+        writeSlot = s1 === "restored" ? 1 : slot0Held ? null : 0;
       }
+      noteDraft(ref(), s1 !== "none" || slot0Held || fromDraft);
+      if (writeSlot === null) toast.warn(t("plugins.draft.blocked", { name: name() }));
       if (broker !== b) return;
       await b.load({ name: name(), mime, bytes, readOnly: false });
       // Best effort: without it the close check relies on the plugin's flag alone.
@@ -138,15 +158,16 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
 
   function writeDraft() {
     // Never serialize mid-save: the plugin's saved baseline is the last serialize it answered.
-    if (keepDraft || drafting || !broker || !dirty() || saving() || status() !== "ready") return;
+    if (writeSlot === null || drafting || !broker || !dirty() || saving() || status() !== "ready") return;
     const b = broker;
+    const slot = writeSlot;
     drafting = (async () => {
       try {
         const bytes = await b.serialize();
         if (broker !== b || saving()) return;
         const h = await digest(bytes);
         if (h === lastDraft) return;
-        await pluginDraftPut(plugin.id, { ...ref(), baseEtag: etag }, bytes);
+        await pluginDraftPut(plugin.id, { ...ref(), baseEtag: etag, slot }, bytes);
         lastDraft = h;
         noteDraft(ref(), true);
       } catch {
@@ -161,10 +182,11 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
     return pluginDocWrite({ ...target, mime, ifMatch, create: ifMatch === null }, bytes);
   }
 
+  /** Clears only this session's slot; an undecided slot 0 stays, and so does the file's mark. */
   async function clearDraft(target: PluginDocRef) {
-    if (keepDraft) return;
-    await pluginDraftClear(plugin.id, target).catch(() => {});
-    noteDraft(target, false);
+    if (writeSlot === null) return;
+    await pluginDraftClear(plugin.id, target, writeSlot).catch(() => {});
+    noteDraft(target, slot0Held && writeSlot === 1);
   }
 
   /** Returns true when the content is stored (also after a conflict resolution). */
@@ -236,11 +258,14 @@ export function createDocTab(plugin: InstalledPlugin, initial: PluginDocRef, mim
     if (png) await pluginThumbPut(plugin.id, { ...target, etag: version }, png).catch(() => {});
   }
 
-  /** Writes a draft now (window hidden, save refused), instead of on the next tick. */
-  async function flushDraft() {
+  /** Writes a draft now (window hidden, save refused), instead of on the next tick.
+   *  True when the current content is in a draft. */
+  async function flushDraft(): Promise<boolean> {
+    if (writeSlot === null) return false;
     lastDraft = "";
     writeDraft();
     await drafting;
+    return lastDraft !== "";
   }
 
   /** Close-time check: the plugin's flag, or the content differs from the loaded/saved version. */

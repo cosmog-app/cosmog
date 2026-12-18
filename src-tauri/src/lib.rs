@@ -123,6 +123,13 @@ fn app_set_quit_guard(on: bool) {
     app_lifecycle::set_quit_guard(on);
 }
 
+/// The page got a tray quit request and will finish it (after its prompts).
+#[cfg(not(target_os = "android"))]
+#[tauri::command]
+fn app_quit_ack() {
+    app_lifecycle::ack_quit();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -532,6 +539,8 @@ pub fn run() {
             nw_quit_background,
             #[cfg(not(target_os = "android"))]
             app_set_quit_guard,
+            #[cfg(not(target_os = "android"))]
+            app_quit_ack,
 
             #[cfg(not(target_os = "android"))]
             commands::mcp::mcp_get_config,

@@ -68,7 +68,9 @@ export default {
   "plugins.draft.badgeTitle": "Tiene cambios sin guardar en este dispositivo. Ábrelo para restaurarlos y guardarlos.",
   "plugins.draft.resume": "Retomar los cambios sin guardar en {name}",
   "plugins.draft.unreadable": "Ahora mismo no se pueden abrir los cambios sin guardar de {name}. Se conservan para la próxima vez.",
+  "plugins.draft.blocked": "Los cambios en {name} no se están respaldando: primero restaura o descarta sus borradores anteriores (cierra y vuelve a abrir el archivo).",
   "plugins.shell.history": "Historial de versiones",
   "plugins.shell.readOnly": "Solo lectura",
   "plugins.shell.readOnlyBody": "No puedes guardar en este bucket. Tus cambios se conservan en este dispositivo como borrador.",
+  "plugins.shell.readOnlyNoDraft": "No puedes guardar en este bucket y estos cambios no se pudieron conservar como borrador. Cópialos a otro lugar antes de cerrar.",
 } satisfies Partial_;

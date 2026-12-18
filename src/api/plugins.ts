@@ -11,6 +11,8 @@ export const pluginRollback = (id: string): Promise<InstalledPlugin> => invoke("
 
 /** While a plugin document is open, tray Quit asks the window first (`app-quit-requested`). */
 export const appSetQuitGuard = (on: boolean): Promise<void> => invoke("app_set_quit_guard", { on });
+/** Tells Rust a tray quit request arrived; unacknowledged, it exits on its own after a few seconds. */
+export const appQuitAck = (): Promise<void> => invoke("app_quit_ack");
 
 
 // ── store (phase 3) ──
@@ -18,10 +20,10 @@ export const appSetQuitGuard = (on: boolean): Promise<void> => invoke("app_set_q
 export const pluginStoreList = (): Promise<StoreEntry[]> => invoke("plugin_store_list");
 
 /** Installs or updates to the version the store lists now; the backend re-reads the catalog.
- *  Without `allowNewPermissions` an update that asks for more access fails with
+ *  An update that asks for permissions not in `approvedPermissions` fails with
  *  `plugin_permissions_changed` (detail: the new permissions, comma separated). */
-export const pluginInstall = (id: string, allowNewPermissions = false): Promise<InstalledPlugin> =>
-  invoke("plugin_install", { id, allowNewPermissions });
+export const pluginInstall = (id: string, approvedPermissions: string[] = []): Promise<InstalledPlugin> =>
+  invoke("plugin_install", { id, approvedPermissions });
 
 export interface InstallProgress { id: string; done: number; total: number | null }
 export const onInstallProgress = (fn: (p: InstallProgress) => void) =>
@@ -71,8 +73,11 @@ export const pluginDocWrite = (
 export const pluginTemplate = (pluginId: string, ext: string): Promise<ArrayBuffer> =>
   invoke<unknown>("plugin_template", { pluginId, ext }).then(asArrayBuffer);
 
-export async function pluginDraftGet(pluginId: string, ref: PluginDocRef): Promise<{ meta: PluginDraftMeta; bytes: ArrayBuffer } | null> {
-  return unframe<PluginDraftMeta>(await invoke<unknown>("plugin_draft_get", { pluginId, ...ref }));
+/** Slot 1 holds edits made while the user hadn't decided on the slot 0 draft. */
+export type DraftSlot = 0 | 1;
+
+export async function pluginDraftGet(pluginId: string, ref: PluginDocRef, slot: DraftSlot = 0): Promise<{ meta: PluginDraftMeta; bytes: ArrayBuffer } | null> {
+  return unframe<PluginDraftMeta>(await invoke<unknown>("plugin_draft_get", { pluginId, ...ref, slot }));
 }
 
 export const pluginDraftList = (accountId: string, bucket: string): Promise<PluginDraftEntry[]> =>
@@ -80,11 +85,11 @@ export const pluginDraftList = (accountId: string, bucket: string): Promise<Plug
 
 export const pluginDraftCount = (pluginId: string): Promise<number> => invoke("plugin_draft_count", { pluginId });
 
-export const pluginDraftPut = (pluginId: string, ref: PluginDocRef & { baseEtag: string | null }, bytes: ArrayBuffer | Uint8Array): Promise<void> =>
+export const pluginDraftPut = (pluginId: string, ref: PluginDocRef & { baseEtag: string | null; slot?: DraftSlot }, bytes: ArrayBuffer | Uint8Array): Promise<void> =>
   invoke("plugin_draft_put", bytes, { headers: metaHeader({ pluginId, ...ref }) });
 
-export const pluginDraftClear = (pluginId: string, ref: PluginDocRef): Promise<void> =>
-  invoke("plugin_draft_clear", { pluginId, ...ref });
+export const pluginDraftClear = (pluginId: string, ref: PluginDocRef, slot: DraftSlot = 0): Promise<void> =>
+  invoke("plugin_draft_clear", { pluginId, ...ref, slot });
 
 /** Local preview PNG for the stored version `etag`. */
 export const pluginThumbPut = (pluginId: string, ref: PluginDocRef & { etag: string }, png: ArrayBuffer): Promise<void> =>

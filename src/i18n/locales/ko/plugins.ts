@@ -67,7 +67,9 @@ export default {
   "plugins.draft.badgeTitle": "이 기기에 저장되지 않은 변경 사항이 있어요. 열어서 복원하고 저장하세요.",
   "plugins.draft.resume": "{name}에서 저장되지 않은 변경 사항 이어서 하기",
   "plugins.draft.unreadable": "지금은 {name}의 저장되지 않은 변경 사항을 열 수 없어요. 다음을 위해 보관해 둘게요.",
+  "plugins.draft.blocked": "{name}의 편집 내용이 백업되지 않고 있어요. 먼저 이전 임시 저장본을 복원하거나 삭제해 주세요(파일을 닫고 다시 여세요).",
   "plugins.shell.history": "버전 기록",
   "plugins.shell.readOnly": "읽기 전용",
   "plugins.shell.readOnlyBody": "이 버킷에는 저장할 수 없어요. 변경 사항은 이 기기에 임시 저장본으로 보관돼요.",
+  "plugins.shell.readOnlyNoDraft": "이 버킷에 저장할 수 없고, 변경 내용을 임시 저장본으로 보관하지 못했어요. 닫기 전에 다른 곳에 복사해 두세요.",
 } satisfies Partial_;

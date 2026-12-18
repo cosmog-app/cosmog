@@ -123,7 +123,7 @@ async fn install_then_update_keeps_one_previous_version() {
 
     for v in ["0.1.0", "0.2.0", "0.3.0"] {
         let data = package(v);
-        let m = install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, true).await.unwrap();
+        let m = install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, &[]).await.unwrap();
         assert_eq!(m.version, v);
     }
 
@@ -146,15 +146,15 @@ async fn install_refuses_downgrade_of_a_store_install() {
     let reg = PluginRegistry::new(td.path().join("plugins"));
     let s = Signer::new();
     let new = package("0.2.0");
-    install_package(&db, &reg, &s.entry("hello", "0.2.0", &new), new, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.2.0", &new), new, APP, &s.keys, &[]).await.unwrap();
     // An old release is still validly signed; a catalog pointing back at it must not win.
     let old = package("0.1.0");
-    let err = install_package(&db, &reg, &s.entry("hello", "0.1.0", &old), old, APP, &s.keys, true).await.unwrap_err();
+    let err = install_package(&db, &reg, &s.entry("hello", "0.1.0", &old), old, APP, &s.keys, &[]).await.unwrap_err();
     assert!(err.to_string().contains("older than the installed 0.2.0"), "{err}");
     assert_eq!(reg.get("hello").unwrap().version, "0.2.0");
     // Reinstalling the same version is fine (repairs a damaged copy).
     let same = package("0.2.0");
-    install_package(&db, &reg, &s.entry("hello", "0.2.0", &same), same, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.2.0", &same), same, APP, &s.keys, &[]).await.unwrap();
 }
 
 #[tokio::test]
@@ -163,15 +163,15 @@ async fn downgrade_is_refused_after_uninstall_too() {
     let reg = PluginRegistry::new(td.path().join("plugins"));
     let s = Signer::new();
     let new = package("0.2.0");
-    install_package(&db, &reg, &s.entry("hello", "0.2.0", &new), new, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.2.0", &new), new, APP, &s.keys, &[]).await.unwrap();
     dev::remove(&db, &reg, "hello").await.unwrap();
     // A fresh install has no row to compare with; the floor still remembers 0.2.0.
     let old = package("0.1.0");
-    let err = install_package(&db, &reg, &s.entry("hello", "0.1.0", &old), old, APP, &s.keys, true).await.unwrap_err();
+    let err = install_package(&db, &reg, &s.entry("hello", "0.1.0", &old), old, APP, &s.keys, &[]).await.unwrap_err();
     assert!(err.to_string().contains("older than 0.2.0"), "{err}");
     assert!(reg.get("hello").is_none());
     let again = package("0.2.0");
-    install_package(&db, &reg, &s.entry("hello", "0.2.0", &again), again, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.2.0", &again), again, APP, &s.keys, &[]).await.unwrap();
 }
 
 #[tokio::test]
@@ -181,7 +181,7 @@ async fn rollback_swaps_to_the_kept_version_and_back() {
     let s = Signer::new();
     for v in ["0.1.0", "0.2.0"] {
         let data = package(v);
-        install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, true).await.unwrap();
+        install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, &[]).await.unwrap();
     }
     let m = rollback(&db, &reg, "hello", APP).await.unwrap();
     assert_eq!(m.version, "0.1.0");
@@ -194,7 +194,7 @@ async fn rollback_swaps_to_the_kept_version_and_back() {
     // Updating after a rollback is a normal update; the floor allows the newer one.
     rollback(&db, &reg, "hello", APP).await.unwrap();
     let data = package("0.2.0");
-    install_package(&db, &reg, &s.entry("hello", "0.2.0", &data), data, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.2.0", &data), data, APP, &s.keys, &[]).await.unwrap();
     assert_eq!(reg.get("hello").unwrap().version, "0.2.0");
 }
 
@@ -204,7 +204,7 @@ async fn rollback_needs_a_kept_version() {
     let reg = PluginRegistry::new(td.path().join("plugins"));
     let s = Signer::new();
     let data = package("0.1.0");
-    install_package(&db, &reg, &s.entry("hello", "0.1.0", &data), data, APP, &s.keys, true).await.unwrap();
+    install_package(&db, &reg, &s.entry("hello", "0.1.0", &data), data, APP, &s.keys, &[]).await.unwrap();
     let err = rollback(&db, &reg, "hello", APP).await.unwrap_err();
     assert!(err.to_string().contains("no earlier version"), "{err}");
 }
@@ -216,7 +216,7 @@ async fn reinstalling_the_same_version_keeps_the_rollback_copy() {
     let s = Signer::new();
     for v in ["0.1.0", "0.2.0", "0.2.0"] {
         let data = package(v);
-        install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, true).await.unwrap();
+        install_package(&db, &reg, &s.entry("hello", v, &data), data, APP, &s.keys, &[]).await.unwrap();
     }
     let row = db.plugins_list().await.unwrap().into_iter().find(|r| r.id == "hello").unwrap();
     assert_eq!(row.prev_version.as_deref(), Some("0.1.0"));
@@ -232,7 +232,7 @@ async fn install_refuses_package_that_is_not_the_listed_plugin() {
     // Validly signed for "hello 0.2.0", but the zip's manifest says 0.1.0.
     let data = package("0.1.0");
     let entry = s.entry("hello", "0.2.0", &data);
-    let err = install_package(&db, &reg, &entry, data, APP, &s.keys, true).await.unwrap_err();
+    let err = install_package(&db, &reg, &entry, data, APP, &s.keys, &[]).await.unwrap_err();
     assert!(err.to_string().contains("expected hello 0.2.0"), "{err}");
     assert!(reg.get("hello").is_none());
     assert!(!reg.root().join("hello").join("0.1.0").exists());
@@ -250,7 +250,7 @@ async fn package_from_pack_script_installs_with_production_keys() {
     let (db, td) = common::tmp_db().await;
     let reg = PluginRegistry::new(td.path().join("plugins"));
     let keys = cosmog_lib::plugins::store::keys::TRUSTED_KEYS;
-    let m = install_package(&db, &reg, &entry, data, APP, keys, true).await.unwrap();
+    let m = install_package(&db, &reg, &entry, data, APP, keys, &[]).await.unwrap();
     assert_eq!(m.id, entry.id);
     let p = reg.get(&entry.id).unwrap();
     assert!(p.compatible && p.icon.as_deref().is_some_and(|i| i.starts_with("data:image/")));

@@ -68,7 +68,9 @@ export default {
   "plugins.draft.badgeTitle": "Tem alterações não salvas guardadas neste dispositivo. Abra para restaurá-las e salvá-las.",
   "plugins.draft.resume": "Retomar alterações não salvas no {name}",
   "plugins.draft.unreadable": "Não foi possível abrir agora as alterações não salvas de {name}. Elas ficam guardadas para a próxima vez.",
+  "plugins.draft.blocked": "As alterações em {name} não estão sendo salvas em backup: restaure ou descarte os rascunhos anteriores primeiro (feche e reabra o arquivo).",
   "plugins.shell.history": "Histórico de versões",
   "plugins.shell.readOnly": "Somente leitura",
   "plugins.shell.readOnlyBody": "Você não pode salvar neste bucket. Suas alterações ficam guardadas neste dispositivo como rascunho.",
+  "plugins.shell.readOnlyNoDraft": "Você não pode salvar neste bucket e estas alterações não puderam ser mantidas como rascunho. Copie-as para outro lugar antes de fechar.",
 } satisfies Partial_;

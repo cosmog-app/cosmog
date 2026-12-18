@@ -17,8 +17,13 @@ export async function readClipboard(): Promise<PluginClipboard> {
   const text = await readText().catch(() => null);
   const png = await readImage()
     .then(async (img) => {
-      const { width, height } = await img.size();
-      return width > 0 && height > 0 ? rgbaToPng(await img.rgba(), width, height) : null;
+      // The Image is a Rust-side resource holding the full RGBA; close it or it leaks per read.
+      try {
+        const { width, height } = await img.size();
+        return width > 0 && height > 0 ? await rgbaToPng(await img.rgba(), width, height) : null;
+      } finally {
+        await img.close().catch(() => {});
+      }
     })
     .catch(() => null);
   return { text: text || null, png };

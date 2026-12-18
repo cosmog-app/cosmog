@@ -67,7 +67,9 @@ export default {
   "plugins.draft.badgeTitle": "此设备上保留有未保存的更改。打开即可恢复并保存。",
   "plugins.draft.resume": "在 {name} 中继续未保存的更改",
   "plugins.draft.unreadable": "暂时无法打开 {name} 未保存的更改。它们会保留到下次。",
+  "plugins.draft.blocked": "{name} 的编辑没有被备份：请先恢复或丢弃之前的草稿（关闭后重新打开文件）。",
   "plugins.shell.history": "版本历史",
   "plugins.shell.readOnly": "只读",
   "plugins.shell.readOnlyBody": "你无法保存到此存储桶。你的更改会作为草稿保留在此设备上。",
+  "plugins.shell.readOnlyNoDraft": "无法保存到此存储桶，且这些更改未能保留为草稿。关闭前请将其复制到别处。",
 } satisfies Partial_;

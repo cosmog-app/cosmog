@@ -124,12 +124,20 @@ pub struct DraftMeta {
     pub body: Option<String>,
 }
 
-/// One draft per (plugin, account, bucket, key). The file name is a hash, so keys never reach a path.
-pub fn draft_paths(root: &Path, plugin_id: &str, account_id: &str, bucket: &str, key: &str) -> (PathBuf, PathBuf) {
+pub const MAX_DRAFT_SLOT: u8 = 1;
+
+/// Up to `MAX_DRAFT_SLOT + 1` drafts per (plugin, account, bucket, key): slot 1 holds newer edits
+/// while the user hasn't decided on slot 0. The file name is a hash, so keys never reach a path.
+pub fn draft_paths(root: &Path, plugin_id: &str, account_id: &str, bucket: &str, key: &str, slot: u8) -> (PathBuf, PathBuf) {
     let mut h = blake3::Hasher::new();
     for part in [account_id, bucket, key] {
         h.update(part.as_bytes());
         h.update(&[0]);
+    }
+    // Slot 0 hashes exactly as before slots existed, so older drafts still open.
+    if slot > 0 {
+        h.update(b"slot");
+        h.update(&[slot]);
     }
     let name = h.finalize().to_hex();
     let dir = root.join(plugin_id);
@@ -288,19 +296,25 @@ mod tests {
     #[test]
     fn draft_paths_hash_keys_and_separate_parts() {
         let root = Path::new("/r");
-        let (a, _) = draft_paths(root, "excalidraw", "acc", "b", "../../etc/passwd");
+        let (a, _) = draft_paths(root, "excalidraw", "acc", "b", "../../etc/passwd", 0);
         assert!(a.starts_with("/r/excalidraw"));
         assert!(!a.to_string_lossy().contains(".."));
         // "ab"+"c" must not collide with "a"+"bc".
-        let (x, _) = draft_paths(root, "p", "acc", "ab", "c");
-        let (y, _) = draft_paths(root, "p", "acc", "a", "bc");
+        // Slots of one document are separate files, and slot 0 keeps the pre-slot name.
+        let (s0, _) = draft_paths(root, "p", "acc", "a", "k", 0);
+        let (s1, _) = draft_paths(root, "p", "acc", "a", "k", 1);
+        assert_ne!(s0, s1);
+        let legacy = blake3::hash(b"acc\0a\0k\0").to_hex();
+        assert_eq!(s0.file_name().unwrap().to_str().unwrap(), format!("{legacy}.bin"));
+        let (x, _) = draft_paths(root, "p", "acc", "ab", "c", 0);
+        let (y, _) = draft_paths(root, "p", "acc", "a", "bc", 0);
         assert_ne!(x, y);
     }
 
     #[test]
     fn draft_roundtrip_and_remove() {
         let dir = tempfile::tempdir().unwrap();
-        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k.excalidraw");
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k.excalidraw", 0);
         assert!(draft_load(&bin, &json).unwrap().is_none());
         let meta = DraftMeta { base_etag: Some("\"e1\"".into()), saved_at: 5, ..Default::default() };
         draft_store(&bin, &json, b"v1", &meta).unwrap();
@@ -321,7 +335,7 @@ mod tests {
     fn failed_write_keeps_previous_draft() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k", 0);
         draft_store(&bin, &json, b"v1", &DraftMeta::default()).unwrap();
         let d = json.parent().unwrap();
         std::fs::set_permissions(d, std::fs::Permissions::from_mode(0o500)).unwrap();
@@ -335,7 +349,7 @@ mod tests {
     #[test]
     fn legacy_draft_still_loads_and_removes() {
         let dir = tempfile::tempdir().unwrap();
-        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k", 0);
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::write(&bin, b"old").unwrap();
         std::fs::write(&json, br#"{"baseEtag":null,"savedAt":1,"encrypted":false}"#).unwrap();
@@ -350,7 +364,7 @@ mod tests {
     #[test]
     fn meta_cannot_point_outside_its_draft() {
         let dir = tempfile::tempdir().unwrap();
-        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k");
+        let (bin, json) = draft_paths(dir.path(), "p", "a", "b", "k", 0);
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::write(&json, br#"{"baseEtag":null,"savedAt":1,"encrypted":false,"body":"../x.bin"}"#).unwrap();
         assert!(draft_load(&bin, &json).is_err());
@@ -360,7 +374,7 @@ mod tests {
     fn list_and_purge_by_location() {
         let dir = tempfile::tempdir().unwrap();
         let put = |acc: &str, bkt: &str, key: &str| {
-            let (bin, json) = draft_paths(dir.path(), "p", acc, bkt, key);
+            let (bin, json) = draft_paths(dir.path(), "p", acc, bkt, key, 0);
             let meta = DraftMeta {
                 account_id: Some(acc.into()), bucket: Some(bkt.into()), key: Some(key.into()), ..Default::default()
             };

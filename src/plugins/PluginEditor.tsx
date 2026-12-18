@@ -31,8 +31,8 @@ export function PluginEditor(props: { doc: OpenDoc }) {
     } catch (e) {
       // No write access here: the edits stay on this device as a draft instead of being lost.
       if (parseWireError(e).code === "access_denied") {
-        await tab.flushDraft().catch(() => {});
-        toast.warn(t("plugins.shell.readOnlyBody"), t("plugins.shell.readOnly"));
+        const kept = await tab.flushDraft().catch(() => false);
+        toast.warn(t(kept ? "plugins.shell.readOnlyBody" : "plugins.shell.readOnlyNoDraft"), t("plugins.shell.readOnly"));
         return;
       }
       toast.err(e);
@@ -41,9 +41,10 @@ export function PluginEditor(props: { doc: OpenDoc }) {
 
   // A restored version replaces the stored file: reload it unless there are edits, which then
   // meet the restored version as a conflict on save.
-  function afterRestore() {
+  async function afterRestore() {
     props.doc.onSaved?.();
-    if (!tab.dirty()) void tab.reload();
+    // hasChanges compares content; the plugin's dirty flag can lag behind the latest edit.
+    if (!(await tab.hasChanges())) void tab.reload();
   }
 
   /** Asks Save / Don't save / Cancel when there are changes. False when the user cancelled. */

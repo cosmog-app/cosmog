@@ -17,12 +17,20 @@ static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 static TRAY_AVAILABLE: AtomicBool = AtomicBool::new(false);
 /// Set by the frontend while a plugin document is open: tray Quit then asks it first.
 static QUIT_GUARD: AtomicBool = AtomicBool::new(false);
+/// Set when the frontend has received a quit request; without it tray Quit falls back to exiting.
+static QUIT_ACKED: AtomicBool = AtomicBool::new(false);
+/// How long a hung or listener-less page gets before tray Quit exits on its own.
+const QUIT_ACK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Event asking the frontend to run its Save / Don't save prompt, then call `nw_quit_background`.
 pub const QUIT_REQUESTED_EVENT: &str = "app-quit-requested";
 
 pub fn set_quit_guard(on: bool) {
     QUIT_GUARD.store(on, Ordering::SeqCst);
+}
+
+pub fn ack_quit() {
+    QUIT_ACKED.store(true, Ordering::SeqCst);
 }
 
 /// Held so the TrayIcon is never dropped (dropping removes the tray); built once, reused.
@@ -145,7 +153,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
                 if QUIT_GUARD.load(Ordering::SeqCst) {
                     use tauri::Emitter;
                     show_main(app);
+                    QUIT_ACKED.store(false, Ordering::SeqCst);
+                    // emit succeeds with no listener at all, so the page must acknowledge;
+                    // a hung or unloaded page must not leave Quit doing nothing.
                     if app.emit(QUIT_REQUESTED_EVENT, ()).is_ok() {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(QUIT_ACK_TIMEOUT).await;
+                            if !QUIT_ACKED.load(Ordering::SeqCst) {
+                                tracing::warn!("quit request not acknowledged; exiting");
+                                request_quit();
+                                app.exit(0);
+                            }
+                        });
                         return;
                     }
                 }

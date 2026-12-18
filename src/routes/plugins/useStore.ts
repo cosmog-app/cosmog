@@ -59,13 +59,15 @@ export function usePluginStore() {
       } catch (err) {
         const w = parseWireError(err);
         if (w.code !== "plugin_permissions_changed") throw err;
+        const asked = w.detail.split(",");
         const ok = await confirmDialog({
           title: t("plugins.permissions.title", { name: e.name }),
-          body: t("plugins.permissions.body", { permissions: w.detail.split(",").join(", ") }),
+          body: t("plugins.permissions.body", { permissions: asked.join(", ") }),
           confirmLabel: t("plugins.permissions.allow"),
         });
         if (ok !== true) return;
-        p = await pluginInstall(e.id, true);
+        // Only what was shown: if the catalog moved meanwhile, the backend refuses again.
+        p = await pluginInstall(e.id, asked);
       }
       clearSkippedUpdate(e.id);
       toast.ok(before ? t("plugins.update.done", { name: p.manifest.name, version: p.version }) : t("plugins.install.done", { name: p.manifest.name }));

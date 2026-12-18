@@ -33,8 +33,8 @@ pub async fn plugin_install(
     state: State<'_, AppState>,
     registry: State<'_, PluginRegistry>,
     id: String,
-    // False for background updates: one that asks for new permissions is refused for the user to review.
-    allow_new_permissions: Option<bool>,
+    // The new permissions the user approved; empty for background updates, so any addition is refused for review.
+    approved_permissions: Option<Vec<String>>,
 ) -> AppResult<InstalledPlugin> {
     let _guard = crate::plugins::INSTALL_LOCK.lock().await;
     let entry = index::fetch()
@@ -51,7 +51,7 @@ pub async fn plugin_install(
             let _ = app.emit("plugin-install-progress", Progress { id: &id, done, total });
         }
     };
-    install::install(&state.db, &registry, &entry, env!("CARGO_PKG_VERSION"), progress, allow_new_permissions.unwrap_or(false)).await?;
+    install::install(&state.db, &registry, &entry, env!("CARGO_PKG_VERSION"), progress, &approved_permissions.unwrap_or_default()).await?;
     registry.get(&id).ok_or_else(|| AppError::Internal("plugin vanished after install".into()))
 }
 
