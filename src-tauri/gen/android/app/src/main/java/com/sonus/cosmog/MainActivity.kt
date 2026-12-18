@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +13,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 class MainActivity : TauriActivity() {
   // Disable WryActivity's default back handling (WebView.canGoBack()/exit).
@@ -172,16 +173,6 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // WebView injects this into every frame, plugin iframes included; the worst a
-  // plugin can do with it is flip the bar icon colour.
-  private inner class SystemBars {
-    @JavascriptInterface
-    fun setLight(light: Boolean) {
-      lightBars = light
-      runOnUiThread { applySystemBars() }
-    }
-  }
-
   // Forward the Android back button / back gesture (gesture nav + 3-button)
   // into the web layer. window.__androidBack() returns "true" when the app
   // consumed the press (closed an overlay or stepped up a level); otherwise
@@ -190,7 +181,15 @@ class MainActivity : TauriActivity() {
     // Dark ground from the first frame: the starting window is already gone by
     // the time the page paints, so an empty WebView would flash black instead.
     webView.setBackgroundColor(0xFF0C0D12.toInt())
-    webView.addJavascriptInterface(SystemBars(), "CosmogSystemBars")
+    // Message listener, not a JS interface: it reports the calling frame, so
+    // sandboxed plugin iframes can't drive the bars.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+      WebViewCompat.addWebMessageListener(webView, "CosmogSystemBars", setOf("*")) { _, msg, _, isMainFrame, _ ->
+        if (!isMainFrame) return@addWebMessageListener
+        lightBars = when (msg.data) { "light" -> true; "dark" -> false; else -> return@addWebMessageListener }
+        applySystemBars()
+      }
+    }
     dismissSplashWhenCommitted(webView)
     val cb = object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {

@@ -17,7 +17,7 @@ function apply(t: Theme) {
   setResolved(r);
   document.documentElement.setAttribute("data-theme", r);
   // Android only: native hook that recolours status/nav bar icons.
-  (window as { CosmogSystemBars?: { setLight(l: boolean): void } }).CosmogSystemBars?.setLight(r === "light");
+  (window as { CosmogSystemBars?: { postMessage(m: string): void } }).CosmogSystemBars?.postMessage(r);
 }
 
 export function setTheme(t: Theme) {
