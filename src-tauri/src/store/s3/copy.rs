@@ -38,6 +38,25 @@ fn part_ranges(size: i64) -> Vec<(i32, i64, i64)> {
 }
 
 impl S3Store {
+    /// Current tags in `x-amz-tagging` form; `None` when there are none or they cannot be read.
+    pub(super) async fn tagging_header(&self, bucket: &str, key: &str, version_id: Option<&str>) -> Option<String> {
+        let tags = self
+            .client
+            .get_object_tagging()
+            .bucket(bucket)
+            .key(key)
+            .set_version_id(version_id.map(str::to_string))
+            .send()
+            .await
+            .ok()?;
+        let enc: Vec<_> = tags
+            .tag_set()
+            .iter()
+            .map(|t| format!("{}={}", urlencoding::encode(t.key()), urlencoding::encode(t.value())))
+            .collect();
+        (!enc.is_empty()).then(|| enc.join("&"))
+    }
+
     pub(super) async fn server_copy(
         &self,
         ctx: &str,
@@ -60,11 +79,15 @@ impl S3Store {
         let size = head.content_length().unwrap_or(0);
 
         if size <= SINGLE_COPY_MAX {
+            // CopyObject falls back to the bucket's default class. Another bucket may not offer
+            // the source's class, so only a rename or restore in place carries it over.
+            let class = head.storage_class().filter(|_| src_bucket == dst_bucket).cloned();
             self.client
                 .copy_object()
                 .copy_source(source)
                 .bucket(dst_bucket)
                 .key(dst_key)
+                .set_storage_class(class)
                 .send()
                 .await
                 .map_err(|e| classify_aws(ctx, e))?;
@@ -72,23 +95,7 @@ impl S3Store {
         }
 
         // Multipart copy does not carry metadata or tags over; replay them (tags best-effort).
-        let tagging = self
-            .client
-            .get_object_tagging()
-            .bucket(src_bucket)
-            .key(src_key)
-            .set_version_id(version_id.map(str::to_string))
-            .send()
-            .await
-            .ok()
-            .map(|t| {
-                t.tag_set()
-                    .iter()
-                    .map(|t| format!("{}={}", urlencoding::encode(t.key()), urlencoding::encode(t.value())))
-                    .collect::<Vec<_>>()
-                    .join("&")
-            })
-            .filter(|s| !s.is_empty());
+        let tagging = self.tagging_header(src_bucket, src_key, version_id).await;
         let created = self
             .client
             .create_multipart_upload()

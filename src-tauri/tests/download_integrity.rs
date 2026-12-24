@@ -197,3 +197,16 @@ async fn large_download_from_a_server_ignoring_range_is_never_corrupt() {
         assert!(got == want, "Done, but the content differs");
     }
 }
+
+/// AWS stores a copy in the bucket's default class unless the request names one.
+#[tokio::test]
+async fn rename_copy_asks_for_the_source_storage_class() {
+    let obj = Object { body: Arc::new(b"x".to_vec()), etag: "\"v1\"", modified: chrono::Utc::now() };
+    let srv = Arc::new(Server::new(obj));
+    let store = serve(srv.clone()).await;
+    store.copy_object("b", "old", "b", "new").await.unwrap();
+    let copies = srv.copies.lock().unwrap().clone();
+    assert_eq!(copies.len(), 1);
+    assert!(header(&copies[0], "x-amz-copy-source").is_some());
+    assert_eq!(header(&copies[0], "x-amz-storage-class"), Some("STANDARD_IA"));
+}
