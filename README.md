@@ -26,8 +26,10 @@
 
 - 🗂️ **Browse** buckets and folders with fast column navigation
 - 📤 **Upload and download** with a background queue, progress tracking, and retry
-- 📁 **Upload whole folders** with a pre-upload summary, overwrite check, and resume after restart (desktop only)
-- 📥 **Download whole folders** or selected files, with a summary to accept first, skip or overwrite, and cancel
+- 📁 **Upload whole folders** with a pre-upload summary, overwrite check, and resume after restart
+- 📥 **Download whole folders** or selected files, with a summary to accept first, skip or overwrite, cancel, and resume after restart
+- 📦 **Move and copy** files and folders to another folder, bucket, or account
+- 🏷️ **Tag files** view and edit tags where your provider supports them
 - 🗑️ **Delete** files or whole folders in one go, with progress and cancel, running in the background
 - 👁️ **Preview** images, audio, PDFs, spreadsheets, JSON, XML, text, and code without downloading
 - ✏️ **Create and edit** text based files (md, json, txt, and more, with a mime type of your choice), spreadsheets, and images (crop, rotate, flip) directly in the app
@@ -36,6 +38,8 @@
 - 🔗 **Share** files instantly with presigned links
 - 🕘 **Version history** see, restore, or delete older versions of a file in versioned buckets
 - ⚙️ **Bucket settings** manage versioning, CORS rules, and bucket policies where your provider supports them
+- 🧹 **Clean up** unfinished uploads that take up hidden, billed space
+- 💾 **Back up settings** export accounts and settings to move to another device (secret keys are never included)
 - 🔒 **Encrypt** entire buckets client-side with per-bucket keys
 - 🌙 **Night Watcher** one-way backup: keep a local folder auto-synced to a bucket in the background
 - 🤖 **MCP server** let a local AI client (Claude, Cursor, and more) browse, search, and transfer your objects, safe by default (desktop only)
