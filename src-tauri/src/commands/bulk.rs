@@ -25,7 +25,7 @@ pub async fn delete_folder_cmd(
 ) -> AppResult<BulkDeleteResult> {
     let account_id = validate::require_non_empty("account_id", &account_id)?;
     let bucket = validate::require_non_empty("bucket", &bucket)?;
-    let prefix = validate::require_non_empty("prefix", &prefix)?;
+    let prefix = validate::require_key("prefix", prefix)?;
     let store = state.store_for(&account_id).await?;
 
     let sink = ProgressSink::from_fn(move |event| {
@@ -70,7 +70,7 @@ pub async fn download_directory_cmd(
 ) -> AppResult<BulkTransferResult> {
     let account_id = validate::require_non_empty("account_id", &account_id)?;
     let bucket = validate::require_non_empty("bucket", &bucket)?;
-    let prefix = validate::require_non_empty("prefix", &prefix)?;
+    let prefix = validate::require_key("prefix", prefix)?;
     let local_root = PathBuf::from(local_root);
     let store = state.store_for(&account_id).await?;
 

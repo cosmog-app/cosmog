@@ -20,6 +20,17 @@ pub fn require_non_empty(field: &str, value: &str) -> AppResult<String> {
     Ok(trimmed.to_string())
 }
 
+/// Object keys and prefixes are never trimmed: spaces are legal, and a trimmed key names another object.
+pub fn require_key(field: &str, value: String) -> AppResult<String> {
+    if value.is_empty() {
+        return Err(AppError::InvalidInput(format!("{field} must not be empty")));
+    }
+    if value.len() > MAX_FIELD_LEN {
+        return Err(AppError::InvalidInput(format!("{field} exceeds maximum length of {MAX_FIELD_LEN}")));
+    }
+    Ok(value)
+}
+
 pub fn validate_endpoint(value: &str) -> AppResult<String> {
     let v = require_non_empty("endpoint", value)?;
     let url = tauri::Url::parse(&v)

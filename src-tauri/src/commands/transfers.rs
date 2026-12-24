@@ -37,7 +37,7 @@ pub async fn enqueue_upload(
 ) -> AppResult<EnqueueResult> {
     let account_id = validate::require_non_empty("account_id", &account_id)?;
     let bucket = validate::require_non_empty("bucket", &bucket)?;
-    let key = validate::require_non_empty("key", &key)?;
+    let key = validate::require_key("key", key)?;
     let path = validate::validate_upload_source(&local_path).await?;
 
     let mut opts = options.unwrap_or_default();
@@ -76,7 +76,7 @@ pub async fn enqueue_download(
 ) -> AppResult<EnqueueResult> {
     let account_id = validate::require_non_empty("account_id", &account_id)?;
     let bucket = validate::require_non_empty("bucket", &bucket)?;
-    let key = validate::require_non_empty("key", &key)?;
+    let key = validate::require_key("key", key)?;
     let path = validate::validate_download_dest(&local_path).await?;
 
     let store = state.store_for(&account_id).await?;

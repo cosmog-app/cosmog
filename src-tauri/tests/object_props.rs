@@ -110,3 +110,20 @@ async fn copy_keeps_the_storage_class() {
     assert_eq!(after.storage_class(), Some(&StorageClass::ReducedRedundancy), "None means STANDARD");
     assert_eq!(after.cache_control(), Some("max-age=3600"));
 }
+
+/// Two distinct S3 objects whose keys differ only in a trailing space.
+#[tokio::test]
+#[serial_test::serial]
+async fn validated_key_still_names_the_same_object() {
+    require_minio!();
+    let store = common::make_store().await;
+    let bucket = common::create_test_bucket(&store, "cosmog-space").await;
+    store.put_object_bytes(&bucket, "a.txt", "text/plain", b"other file".to_vec(), Default::default()).await.unwrap();
+    store.put_object_bytes(&bucket, "a.txt ", "text/plain", b"wanted".to_vec(), Default::default()).await.unwrap();
+
+    // What enqueue_download / enqueue_upload do with the key they are given.
+    let key = cosmog_lib::validate::require_key("key", "a.txt ".into()).unwrap();
+    let got = store.read_object_full(&bucket, &key, 1024).await.unwrap();
+    common::cleanup_bucket(&store, &bucket).await;
+    assert_eq!(String::from_utf8(got).unwrap(), "wanted", "asked for \"a.txt \", used {key:?}");
+}

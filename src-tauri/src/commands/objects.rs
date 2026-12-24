@@ -106,7 +106,7 @@ pub async fn create_folder(
 ) -> AppResult<()> {
     let account_id = validate::require_non_empty("account_id", &account_id)?;
     let bucket = validate::require_non_empty("bucket", &bucket)?;
-    let prefix = validate::require_non_empty("prefix", &prefix)?;
+    let prefix = validate::require_key("prefix", prefix)?;
     let store = state.store_for(&account_id).await?;
     let key = format!("{}/", prefix.trim_end_matches('/'));
     let res = store.create_folder(&bucket, &prefix).await;
