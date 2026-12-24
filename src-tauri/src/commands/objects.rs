@@ -7,6 +7,7 @@ use tracing::warn;
 
 use crate::db::capabilities::{CapState, WriteOp};
 use crate::error::{AppError, AppResult};
+use crate::object_tags::{self, TagSave};
 use crate::state::AppState;
 use crate::validate;
 use crate::store::{
@@ -524,28 +525,11 @@ pub async fn put_object_tagging(
     account_id: String,
     bucket: String,
     key: String,
+    expected: Vec<ObjectTag>,
     tags: Vec<ObjectTag>,
-) -> AppResult<()> {
-    state
-        .store_for(&account_id)
-        .await?
-        .put_object_tagging(&bucket, &key, &tags)
-        .await
-}
-
-#[tracing::instrument(skip_all, err)]
-#[tauri::command]
-pub async fn delete_object_tagging(
-    state: State<'_, AppState>,
-    account_id: String,
-    bucket: String,
-    key: String,
-) -> AppResult<()> {
-    state
-        .store_for(&account_id)
-        .await?
-        .delete_object_tagging(&bucket, &key)
-        .await
+) -> AppResult<TagSave> {
+    let store = state.store_for(&account_id).await?;
+    object_tags::save(store.as_ref(), &bucket, &key, &expected, &tags).await
 }
 
 #[tracing::instrument(skip_all, err)]

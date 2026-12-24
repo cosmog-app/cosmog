@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import {
   IconDownload, IconLink, IconTrash, IconEdit, IconEye,
-  IconPlus, IconDoc, IconUpload, IconChevronR, IconActivity, IconFolder,
+  IconPlus, IconDoc, IconUpload, IconChevronR, IconActivity, IconFolder, IconTag,
 } from "../../utils/icons";
 import { navigateToPrefix } from "../../state/app";
 import type { CachedObjectMeta } from "../../types";
@@ -27,6 +27,7 @@ export function ContextMenu(props: {
   onCopyLink: (obj: CachedObjectMeta) => void;
   onRename: (obj: CachedObjectMeta) => void;
   onVersionHistory: (obj: CachedObjectMeta) => void;
+  onTags: (obj: CachedObjectMeta) => void;
   onDelete: (obj: CachedObjectMeta) => void;
   /** A document plugin that edits this file, if any. */
   openWith?: (obj: CachedObjectMeta) => { label: string; run: () => void } | null;
@@ -102,6 +103,9 @@ export function ContextMenu(props: {
           </button>
           <button class="context-item" onClick={() => { props.onVersionHistory(f().obj); props.onClose(); }}>
             <span class="context-item-icon"><IconActivity size={14} /></span> {t("browse.ctx.versionHistory")}
+          </button>
+          <button class="context-item" onClick={() => { props.onTags(f().obj); props.onClose(); }}>
+            <span class="context-item-icon"><IconTag size={14} /></span> {t("tags.menu")}
           </button>
           <div class="context-sep" />
           <button class="context-item danger" onClick={() => { props.onDelete(f().obj); props.onClose(); }}>

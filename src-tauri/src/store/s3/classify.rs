@@ -108,6 +108,7 @@ pub(super) fn from_service(code: &str, status: Option<u16>, d: String) -> AppErr
         "PreconditionFailed" | "OperationAborted" | "ConditionalRequestConflict" | "Conflict" | "409" => {
             AppError::Conflict(d)
         }
+        "InvalidTag" => AppError::InvalidInput(d),
         "InvalidBucketName" => AppError::InvalidBucketName(d),
         "AuthorizationHeaderMalformed" | "InvalidLocationConstraint" | "IllegalLocationConstraintException" => {
             AppError::InvalidRegion(d)

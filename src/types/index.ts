@@ -328,6 +328,13 @@ export interface ObjectVersion {
   last_modified: number | null;
 }
 
+export interface ObjectTag {
+  key: string;
+  value: string;
+}
+
+export type TagSave = { kind: "saved" } | { kind: "changed"; current: ObjectTag[] };
+
 export interface ObjectPreview {
   bytes: number[];
   content_type: string | null;

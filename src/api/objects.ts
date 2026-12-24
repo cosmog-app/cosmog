@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ObjectPreview, ObjectVersion } from "../types";
+import type { ObjectPreview, ObjectTag, ObjectVersion, TagSave } from "../types";
 
 export const listKeysUnderPrefix = (
   accountId: string,
@@ -118,3 +118,16 @@ export const restoreObjectVersion = (
   versionId: string,
 ): Promise<void> =>
   invoke("restore_object_version", { accountId, bucket, key, versionId });
+
+export const getObjectTagging = (accountId: string, bucket: string, key: string): Promise<ObjectTag[]> =>
+  invoke("get_object_tagging", { accountId, bucket, key });
+
+// Writes only while the remote tags still equal `expected`.
+export const putObjectTagging = (
+  accountId: string,
+  bucket: string,
+  key: string,
+  expected: ObjectTag[],
+  tags: ObjectTag[],
+): Promise<TagSave> =>
+  invoke("put_object_tagging", { accountId, bucket, key, expected, tags });

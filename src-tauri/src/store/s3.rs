@@ -821,14 +821,12 @@ impl ObjectStore for S3Store {
         bucket: &str,
         key: &str,
     ) -> AppResult<Vec<ObjectTag>> {
-        let resp = self
-            .client
-            .get_object_tagging()
-            .bucket(bucket)
-            .key(key)
-            .send()
-            .await
-            .map_err(|e| classify_aws("get_object_tagging", e))?;
+        let resp = match self.client.get_object_tagging().bucket(bucket).key(key).send().await {
+            Ok(r) => r,
+            // Some providers answer an untagged object with an error instead of an empty set.
+            Err(e) if e.as_service_error().and_then(|se| se.code()) == Some("NoSuchTagSet") => return Ok(Vec::new()),
+            Err(e) => return Err(classify_aws("get_object_tagging", e)),
+        };
         Ok(resp
             .tag_set()
             .iter()

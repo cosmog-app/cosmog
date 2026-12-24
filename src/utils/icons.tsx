@@ -20,6 +20,7 @@ function I(name: string) {
 }
 
 export const IconFolder       = I("folder");
+export const IconTag          = I("tag");
 export const IconFile         = I("file");
 export const IconImage        = I("image");
 export const IconVideo        = I("video");

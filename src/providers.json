@@ -15,7 +15,7 @@
       "detect": [
         "amazonaws.com"
       ],
-      "caps": { "policy": "yes", "cors": "yes", "versioning": "yes" },
+      "caps": { "policy": "yes", "cors": "yes", "versioning": "yes", "tagging": "yes" },
       "docs": {
         "policy": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-policies.html",
         "cors": "https://docs.aws.amazon.com/AmazonS3/latest/userguide/cors.html",
@@ -36,7 +36,7 @@
       "detect": [
         "backblazeb2.com"
       ],
-      "caps": { "policy": "no", "cors": "no", "versioning": "unknown" },
+      "caps": { "policy": "no", "cors": "no", "versioning": "unknown", "tagging": "no" },
       "tile_fill": false
     },
     {
@@ -53,7 +53,7 @@
       "detect": [
         "r2.cloudflarestorage.com"
       ],
-      "caps": { "policy": "no", "cors": "yes", "versioning": "unknown" },
+      "caps": { "policy": "no", "cors": "yes", "versioning": "unknown", "tagging": "no" },
       "tile_fill": false,
       "docs": {
         "cors": "https://developers.cloudflare.com/r2/buckets/cors/",
@@ -74,7 +74,7 @@
       "detect": [
         "wasabisys.com"
       ],
-      "caps": { "policy": "yes", "cors": "yes", "versioning": "yes" },
+      "caps": { "policy": "yes", "cors": "yes", "versioning": "yes", "tagging": "yes" },
       "tile_fill": false,
       "docs": {
         "cors": "https://docs.wasabi.com/docs/how-do-i-set-up-cors-on-a-bucket"
@@ -94,7 +94,7 @@
       "detect": [
         "digitaloceanspaces.com"
       ],
-      "caps": { "policy": "unknown", "cors": "yes", "versioning": "no" },
+      "caps": { "policy": "unknown", "cors": "yes", "versioning": "no", "tagging": "unknown" },
       "tile_fill": false,
       "docs": {
         "cors": "https://docs.digitalocean.com/products/spaces/how-to/configure-cors/"
@@ -117,7 +117,7 @@
         "0.0.0.0",
         ":9000"
       ],
-      "caps": { "policy": "yes", "cors": "no", "versioning": "yes" },
+      "caps": { "policy": "yes", "cors": "no", "versioning": "yes", "tagging": "yes" },
       "tile_fill": false,
       "docs": {
         "policy": "https://min.io/docs/minio/linux/administration/identity-access-management/policy-based-access-control.html",

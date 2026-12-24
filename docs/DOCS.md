@@ -149,6 +149,17 @@ Bucket config has an "Unfinished uploads" tab: multipart uploads that never comp
 - **Size** is one `ListParts` per upload, asked only for the rows shown (50 at a time).
 - **MinIO:** without a prefix it returns every upload in one page and ignores the markers and `max-uploads`. A prefix only matches as an exact key. The whole-bucket listing comes from memory: after a server restart, older uploads are missing from it although they still exist.
 
+## File Tags
+
+Right-click a file, "Tags": view and edit its S3 object tags (`routes/browse/tags/`, `object_tags.rs`).
+
+- **Rules** are checked in both `tagRules.ts` and `object_tags::validate`: at most 10 tags, unique keys of 1 to 128 and values up to 256 UTF-16 units, letters, numbers, spaces and `+ - = . _ : / @`, no `aws:` keys. Tags already on the file are exempt while unchanged; `aws:` tags are shown locked and not counted.
+- **Saving** replaces the whole set on S3, so `put_object_tagging` takes the tags the user started from (`expected`), re-reads, and writes only if they still match. Otherwise it returns `changed` with the current tags and the user picks a side. S3 has no conditional tag write, so a change in the instant between the re-read and the write can still be lost. An empty set uses DeleteObjectTagging.
+- **Failed reads** never open the editor, since saving would wipe tags nobody saw.
+- **Unsupported providers:** the backend's `unsupported` code, or an empty read where `providers.json` has `caps.tagging: "no"` (Backblaze B2 is documented to answer reads with an empty set). After a write the tags are read back; if nothing changed the save fails as `unsupported`.
+- **Encryption:** tags are never encrypted; the dialog says so on encrypted buckets.
+- **Other operations:** rename, version restore and in-app saves keep tags. Uploading over a file drops them, as S3 does. In-app saves and copies above 5 GiB replay the tags themselves and lose them silently if the tags cannot be read.
+
 ## Client-side Encryption
 
 Per-bucket and transparent, using the [age format](https://age-encryption.org) (X25519 + streaming ChaCha20-Poly1305, 64 KiB chunks).

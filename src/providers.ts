@@ -13,11 +13,11 @@ export interface ProviderDef {
   monochrome_icon: boolean;
   tile_fill: boolean;
   detect: string[];
-  caps?: { policy?: Support; cors?: Support; versioning?: Support };
+  caps?: { policy?: Support; cors?: Support; versioning?: Support; tagging?: Support };
   docs?: { policy?: string; cors?: string; versioning?: string };
 }
 
-// Whether a provider supports a given bucket-config S3 API:
+// Whether a provider supports a given optional S3 API (bucket config, object tags):
 // "yes" = known to work, "no" = known not implemented (warn first), "unknown" = unverified soft warning.
 export type Support = "yes" | "no" | "unknown";
 

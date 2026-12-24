@@ -16,6 +16,7 @@ import bulkdownload from "./bulkdownload.ts";
 import backup from "./backup.ts";
 import unfinisheduploads from "./unfinisheduploads.ts";
 import selection from "./selection.ts";
+import tags from "./tags.ts";
 
 export default {
   ...common,
@@ -36,4 +37,5 @@ export default {
   ...backup,
   ...unfinisheduploads,
   ...selection,
+  ...tags,
 };

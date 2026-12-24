@@ -27,6 +27,7 @@ import { NewFileModal } from "./NewFileModal";
 import { extOf } from "../../utils/fmt";
 import { EncryptionModal } from "./EncryptionModal";
 import { VersionHistoryModal } from "./versionHistory/VersionHistoryModal";
+import { TagsModal } from "./tags/TagsModal";
 import { PreviewPane } from "./PreviewPane";
 import { ColumnPane } from "./ColumnPane";
 import { Toolbar } from "./Toolbar";
@@ -264,6 +265,7 @@ export function ObjectBrowser(props: {
   const [downloadTarget, setDownloadTarget] = createSignal<CachedObjectMeta | null>(null);
   const [bulkDownload, setBulkDownload] = createSignal<BulkDownloadSource | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<CachedObjectMeta | null>(null);
+  const [tagsTarget, setTagsTarget] = createSignal<CachedObjectMeta | null>(null);
   const [versionTarget, setVersionTarget] = createSignal<CachedObjectMeta | null>(null);
   const [previewTarget, setPreviewTarget] = createSignal<CachedObjectMeta | null>(null);
   // Forces an open preview to refetch when its object changes underneath it
@@ -753,6 +755,7 @@ export function ObjectBrowser(props: {
             onCopyLink={handleCopyLink}
             onRename={(obj) => setRenameTarget(obj)}
             onVersionHistory={(obj) => setVersionTarget(obj)}
+            onTags={(obj) => setTagsTarget(obj)}
             onDelete={handleDelete}
             openWith={openWith}
           />
@@ -854,6 +857,12 @@ export function ObjectBrowser(props: {
                       // force the preview to re-download the new latest content.
                       if (previewTarget()?.key === obj.key) setPreviewReload((n) => n + 1);
                     }} />}
+      </Show>
+
+      <Show when={tagsTarget()} keyed>
+        {(obj) => <TagsModal accountId={props.accountId} bucket={props.bucket} objectKey={obj.key}
+                             encrypted={(encStatus.latest ?? encStatus())?.enabled ?? false}
+                             onClose={() => setTagsTarget(null)} />}
       </Show>
 
       <Show when={showEncryption()}>

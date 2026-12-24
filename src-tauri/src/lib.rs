@@ -18,6 +18,7 @@ pub mod mcp;
 pub mod night_watcher;
 #[cfg(target_os = "android")]
 pub mod night_watcher_headless;
+pub mod object_tags;
 pub mod plugins;
 pub mod portable;
 #[cfg(target_os = "linux")]
@@ -445,7 +446,6 @@ pub fn run() {
             commands::objects::put_object_acl,
             commands::objects::get_object_tagging,
             commands::objects::put_object_tagging,
-            commands::objects::delete_object_tagging,
             commands::objects::presign_get,
             commands::objects::preview_object,
             commands::objects::put_object_text,

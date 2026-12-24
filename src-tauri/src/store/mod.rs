@@ -149,8 +149,8 @@ pub struct DeleteObjectError {
     pub message: Option<String>,
 }
 
-/// Key must match `^[\w +\-=.:/@]{1,128}$` per S3 spec.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Rules are checked in `object_tags::validate`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ObjectTag {
     pub key: String,
     pub value: String,
