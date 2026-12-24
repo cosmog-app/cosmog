@@ -127,8 +127,10 @@ impl S3Store {
         opts: PutOptions,
         ctx: TransferCtx,
     ) -> AppResult<UploadResult> {
+        let live = crate::store::live_uploads::register(bucket, key);
         let (upload_id, already_done, part_size) =
             self.init_or_resume_upload(bucket, key, total, &opts, &ctx).await?;
+        live.set_id(&upload_id);
         // Durable before any part is sent, so a crash can never orphan the upload.
         if let Some(h) = &ctx.on_upload_id {
             h.call(&upload_id, part_size).await;
@@ -372,7 +374,7 @@ impl S3Store {
     }
 
     /// Every uploaded part of `upload_id` as (part, size), following ListParts pagination.
-    async fn list_all_parts(&self, bucket: &str, key: &str, upload_id: &str) -> AppResult<Vec<(SavedPart, Option<i64>)>> {
+    pub(super) async fn list_all_parts(&self, bucket: &str, key: &str, upload_id: &str) -> AppResult<Vec<(SavedPart, Option<i64>)>> {
         let mut out = Vec::new();
         let mut marker: Option<String> = None;
         loop {

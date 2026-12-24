@@ -1,0 +1,14 @@
+/* Unfinished uploads tab of the bucket config dialog; rows share the .vh- styles. */
+.unf-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.unf-tools .custom-select { min-width: 190px; }
+.unf-remove-old, .unf-cancel, .unf-more { width: auto; }
+.unf-refresh { margin-left: auto; }
+.unf-progress { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-muted); }
+.unf-key { font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.unf-empty { padding: 28px 12px; text-align: center; }
+.unf-more { align-self: center; }
+
+@media (max-width: 768px) {
+  .unf-tools .custom-select { flex: 1 1 100%; }
+  .unf-remove-old { flex: 1; }
+}

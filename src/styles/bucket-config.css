@@ -78,7 +78,7 @@
   font-size: 13px;
 }
 
-.bcfg-hint { line-height: 1.5; }
+.bcfg-tab .bcfg-hint { line-height: 1.5; word-break: normal; overflow-wrap: anywhere; }
 
 .bcfg-provider-warn { margin-bottom: 2px; }
 

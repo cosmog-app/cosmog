@@ -23,3 +23,4 @@ pub mod request_logs;
 pub mod search;
 pub mod settings;
 pub mod transfers;
+pub mod unfinished_uploads;

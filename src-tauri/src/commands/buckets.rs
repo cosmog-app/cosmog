@@ -2,7 +2,7 @@ use tauri::State;
 
 use crate::error::AppResult;
 use crate::state::AppState;
-use crate::store::{Bucket, CannedAcl, CorsConfig, PendingMultipartUpload};
+use crate::store::{Bucket, CannedAcl, CorsConfig};
 
 #[tracing::instrument(skip_all, err)]
 #[tauri::command]
@@ -109,91 +109,6 @@ pub async fn get_bucket_versioning(
         .store_for(&account_id)
         .await?
         .get_bucket_versioning(&name)
-        .await
-}
-
-#[derive(serde::Serialize)]
-pub struct MultipartUploadsPage {
-    pub uploads: Vec<PendingMultipartUpload>,
-    pub continuation: Option<String>,
-}
-
-#[tracing::instrument(skip_all, err)]
-#[tauri::command]
-pub async fn list_multipart_uploads(
-    state: State<'_, AppState>,
-    account_id: String,
-    bucket: String,
-    prefix: Option<String>,
-    continuation: Option<String>,
-) -> AppResult<MultipartUploadsPage> {
-    let (uploads, continuation) = state
-        .store_for(&account_id)
-        .await?
-        .list_multipart_uploads(&bucket, prefix.as_deref(), continuation)
-        .await?;
-    Ok(MultipartUploadsPage {
-        uploads,
-        continuation,
-    })
-}
-
-/// Aborts every multipart upload in `bucket` older than `older_than_secs`,
-/// walking list pages and aborting each match; returns the count aborted.
-#[tracing::instrument(skip_all, err)]
-#[tauri::command]
-pub async fn cleanup_stale_multiparts(
-    state: State<'_, AppState>,
-    account_id: String,
-    bucket: String,
-    older_than_secs: i64,
-) -> AppResult<usize> {
-    // Floor the age threshold at 1 hour: a tiny/negative value would abort
-    // LIVE uploads, including this user's own active transfers.
-    const MIN_STALE_SECS: i64 = 3600;
-    let older_than_secs = older_than_secs.max(MIN_STALE_SECS);
-    let now = chrono::Utc::now().timestamp();
-    let cutoff = now - older_than_secs;
-    let store = state.store_for(&account_id).await?;
-    let mut continuation: Option<String> = None;
-    let mut aborted = 0usize;
-    loop {
-        let prev = continuation.clone();
-        let (page, next) = store
-            .list_multipart_uploads(&bucket, None, continuation.clone())
-            .await?;
-        for u in &page {
-            if u.initiated_at.unwrap_or(now) < cutoff {
-                store
-                    .abort_multipart_upload(&bucket, &u.key, &u.upload_id)
-                    .await?;
-                aborted += 1;
-            }
-        }
-        // Some non-AWS providers return is_truncated=true with no next marker;
-        // break if the continuation didn't advance to avoid spinning forever.
-        match next {
-            None => break,
-            Some(ref t) if Some(t) == prev.as_ref() => break,
-            Some(t) => continuation = Some(t),
-        }
-    }
-    Ok(aborted)
-}
-
-#[tracing::instrument(skip_all, err)]
-#[tauri::command]
-pub async fn abort_multipart_upload(
-    state: State<'_, AppState>,
-    account_id: String,
-    bucket: String,
-    key: String,
-    upload_id: String,
-) -> AppResult<()> {
-    state
-        .store_for(&account_id)
-        .await?
-        .abort_multipart_upload(&bucket, &key, &upload_id)
         .await
 }
 

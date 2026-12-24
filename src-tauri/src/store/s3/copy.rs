@@ -96,6 +96,7 @@ impl S3Store {
 
         // Multipart copy does not carry metadata or tags over; replay them (tags best-effort).
         let tagging = self.tagging_header(src_bucket, src_key, version_id).await;
+        let live = crate::store::live_uploads::register(dst_bucket, dst_key);
         let created = self
             .client
             .create_multipart_upload()
@@ -116,6 +117,7 @@ impl S3Store {
             .upload_id()
             .ok_or_else(|| AppError::S3(format!("{ctx}: no upload id")))?
             .to_string();
+        live.set_id(&upload_id);
 
         let etag = head.e_tag().map(str::to_string);
         let result = self

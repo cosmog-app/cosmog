@@ -927,6 +927,11 @@ impl ObjectStore for S3Store {
         Ok(())
     }
 
+    async fn multipart_upload_size(&self, bucket: &str, key: &str, upload_id: &str) -> AppResult<u64> {
+        let parts = self.list_all_parts(bucket, key, upload_id).await?;
+        Ok(parts.iter().filter_map(|(_, size)| *size).map(|n| n.max(0) as u64).sum())
+    }
+
     async fn list_multipart_uploads(
         &self,
         bucket: &str,
@@ -974,16 +979,20 @@ impl ObjectStore for S3Store {
             })
             .collect();
         let next = if resp.is_truncated().unwrap_or(false) {
-            resp.next_key_marker().map(|k| {
-                let m = UploadsMarker {
-                    key: k.to_string(),
-                    upload_id: resp
-                        .next_upload_id_marker()
-                        .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string()),
-                };
-                serde_json::to_string(&m).unwrap_or_default()
-            })
+            // MinIO leaves NextKeyMarker empty; the last upload listed is the same position.
+            let last = resp.uploads().last();
+            let key = resp
+                .next_key_marker()
+                .filter(|k| !k.is_empty())
+                .or_else(|| last.and_then(|u| u.key()))
+                .ok_or_else(|| AppError::S3("list_multipart_uploads: cut short without a next page".into()))?;
+            // A key marker alone would skip the other uploads of that key.
+            let upload_id = resp
+                .next_upload_id_marker()
+                .filter(|s| !s.is_empty())
+                .or_else(|| last.filter(|u| u.key() == Some(key)).and_then(|u| u.upload_id()));
+            let m = UploadsMarker { key: key.to_string(), upload_id: upload_id.map(str::to_string) };
+            Some(serde_json::to_string(&m).unwrap_or_default())
         } else {
             None
         };

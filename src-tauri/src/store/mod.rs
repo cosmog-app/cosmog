@@ -1,6 +1,7 @@
 //! Protocol-neutral storage abstraction; [`ObjectStore`] is the single trait the backend depends on.
 //! Providers live in submodules (currently `s3`); adding one = new submodule + trait impl wired via [`crate::providers::Protocol`].
 
+pub mod live_uploads;
 pub mod logging;
 pub mod region_retry;
 pub mod s3;
@@ -347,7 +348,13 @@ pub trait ObjectStore: Send + Sync {
         upload_id: &str,
     ) -> AppResult<()>;
 
-    /// Paginated; second slot is an opaque token for the next page.
+    /// Bytes stored so far for an unfinished upload.
+    async fn multipart_upload_size(&self, _bucket: &str, _key: &str, _upload_id: &str) -> AppResult<u64> {
+        Err(crate::error::AppError::Unsupported("multipart_upload_size".into()))
+    }
+
+    /// Paginated; second slot is an opaque token for the next page. `prefix` is a real prefix on
+    /// AWS, but MinIO only matches it as an exact key.
     async fn list_multipart_uploads(
         &self,
         bucket: &str,

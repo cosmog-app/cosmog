@@ -622,6 +622,11 @@ impl ObjectStore for LoggingStore {
         r
     }
 
+    // Not logged: up to 50 of these per screen of the unfinished uploads list.
+    async fn multipart_upload_size(&self, bucket: &str, key: &str, upload_id: &str) -> AppResult<u64> {
+        self.inner.multipart_upload_size(bucket, key, upload_id).await
+    }
+
     // Not logged — UI polling for multipart upload list.
     async fn list_multipart_uploads(
         &self, bucket: &str, prefix: Option<&str>, key_marker: Option<String>,

@@ -13,6 +13,7 @@ pub mod portable;
 pub mod request_logs;
 pub mod settings;
 pub mod transfers;
+pub mod upload_claims;
 
 use std::path::Path;
 

@@ -130,6 +130,16 @@ Saves a remote folder, or the files selected in the list, as separate local file
 - **Android** (`dest.rs`, `tree.rs`, `transfer/saf_dest.rs`, `saf/docs.rs`): the destination is a SAF tree picked with write access. Each file is completed (and decrypted) in the app's `dl_stage` folder, copied into the tree under a temp name, then renamed, so a killed app leaves no cut-off file with a final name. Characters Android would silently replace count as invalid names. The grant is dropped once no running or failed file needs it, and a foreground service runs for as long as the job does. A file briefly needs its size twice.
 - **Limits:** the job itself is not saved. Quitting (which asks first) loses the files not yet queued; downloading again with "skip" fetches the rest. Free disk space is not checked up front.
 
+## Unfinished Uploads
+
+Bucket config has an "Unfinished uploads" tab: multipart uploads that never completed, which the provider keeps and bills (`unfinished_uploads/`, `commands/unfinished_uploads.rs`, `routes/browse/unfinishedUploads/`). The user removes one, or all older than an age (1, 7, 30 or 90 days, default 7).
+
+- **In use** (`claims.rs`): an upload is never aborted while any `transfers` row holds its `upload_id` (running, paused, or failed but retryable; all accounts, folder jobs and Night Watcher included), while an unfinished upload row for the same bucket and key has no id yet, or while it is in `store/live_uploads.rs`. That in-memory list exists because server-side copies over 5 GiB have no row. `remove` checks this right before every abort and answers `conflict`; it is the only path from these commands to an abort.
+- **Bulk:** `count_stale_multiparts` returns the count and a `cutoff`; after the confirmation `cleanup_stale_multiparts` removes what is older than that same `cutoff`, at least one day whatever is asked. Uploads without a start time are only removable one by one. Everything is listed before the first abort; 20 failures in a row stop it. It keeps running when the dialog closes (`state/uploadsCleanup.ts`).
+- **Paging:** key and upload id markers together. A missing next key marker falls back to the last upload listed; a repeated page is an error.
+- **Size** is one `ListParts` per upload, asked only for the rows shown (50 at a time).
+- **MinIO:** without a prefix it returns every upload in one page and ignores the markers and `max-uploads`. A prefix only matches as an exact key. The whole-bucket listing comes from memory: after a server restart, older uploads are missing from it although they still exist.
+
 ## Client-side Encryption
 
 Per-bucket and transparent, using the [age format](https://age-encryption.org) (X25519 + streaming ChaCha20-Poly1305, 64 KiB chunks).

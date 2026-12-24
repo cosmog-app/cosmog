@@ -536,3 +536,11 @@ export interface PluginClipboard { text: string | null; png: ArrayBuffer | null 
 
 /** Where a document lives. */
 export interface PluginDocRef { accountId: string; bucket: string; key: string }
+
+/** Why Cosmog still needs an unfinished upload; the backend refuses to remove it. */
+export type UploadInUse = "running" | "paused" | "resumable";
+export interface UnfinishedUpload { key: string; upload_id: string; initiated_at: number | null; in_use: UploadInUse | null }
+export interface UnfinishedUploadsPage { uploads: UnfinishedUpload[]; continuation: string | null }
+/** `cutoff` (unix seconds) is passed back to remove exactly what was counted. */
+export interface StaleUploads { cutoff: number; count: number; in_use: number }
+export interface UploadsCleanupResult { removed: number; in_use: number; failed: number; error: string | null; canceled: boolean }

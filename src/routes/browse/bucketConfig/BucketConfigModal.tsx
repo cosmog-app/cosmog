@@ -2,14 +2,18 @@ import { createSignal, Show } from "solid-js";
 import { PolicyTab } from "./PolicyTab";
 import { CorsTab } from "./CorsTab";
 import { VersioningTab } from "./VersioningTab";
+import { UnfinishedUploadsTab } from "../unfinishedUploads/UnfinishedUploadsTab";
 import { IconX } from "../../../utils/icons";
 import type { BucketConfigTab } from "./errors";
 import { t } from "../../../i18n";
 
-const tabs = (): { id: BucketConfigTab; label: string }[] => [
+type TabId = BucketConfigTab | "uploads";
+
+const tabs = (): { id: TabId; label: string }[] => [
   { id: "policy", label: t("bucketconfig.tab.policy") },
   { id: "cors", label: t("bucketconfig.tab.cors") },
   { id: "versioning", label: t("bucketconfig.tab.versioning") },
+  { id: "uploads", label: t("unfinished.tab") },
 ];
 
 export function BucketConfigModal(props: {
@@ -20,12 +24,12 @@ export function BucketConfigModal(props: {
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const [tab, setTab] = createSignal<BucketConfigTab>("policy");
+  const [tab, setTab] = createSignal<TabId>("policy");
 
   // Tabs are mounted lazily on first visit, then kept mounted (hidden via CSS).
   // Switching back stays instant: no remount, no refetch spinner, no lost edits.
-  const [visited, setVisited] = createSignal<Set<BucketConfigTab>>(new Set(["policy"]));
-  const selectTab = (id: BucketConfigTab) => {
+  const [visited, setVisited] = createSignal<Set<TabId>>(new Set(["policy"]));
+  const selectTab = (id: TabId) => {
     setVisited((s) => (s.has(id) ? s : new Set(s).add(id)));
     setTab(id);
   };
@@ -77,6 +81,11 @@ export function BucketConfigModal(props: {
           <Show when={visited().has("versioning")}>
             <div class="bcfg-pane" classList={{ hidden: tab() !== "versioning" }}>
               <VersioningTab {...tabProps()} />
+            </div>
+          </Show>
+          <Show when={visited().has("uploads")}>
+            <div class="bcfg-pane" classList={{ hidden: tab() !== "uploads" }}>
+              <UnfinishedUploadsTab accountId={props.accountId} bucket={props.bucket} providerId={props.providerId} />
             </div>
           </Show>
         </div>

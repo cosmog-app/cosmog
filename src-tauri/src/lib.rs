@@ -30,6 +30,7 @@ pub mod state;
 pub mod store;
 pub mod sync;
 pub mod transfer;
+pub mod unfinished_uploads;
 pub mod validate;
 
 use tauri::Manager;
@@ -425,9 +426,11 @@ pub fn run() {
             commands::buckets::get_bucket_cors,
             commands::buckets::put_bucket_cors,
             commands::buckets::delete_bucket_cors,
-            commands::buckets::list_multipart_uploads,
-            commands::buckets::cleanup_stale_multiparts,
-            commands::buckets::abort_multipart_upload,
+            commands::unfinished_uploads::list_multipart_uploads,
+            commands::unfinished_uploads::multipart_upload_sizes,
+            commands::unfinished_uploads::abort_multipart_upload,
+            commands::unfinished_uploads::count_stale_multiparts,
+            commands::unfinished_uploads::cleanup_stale_multiparts,
 
             commands::objects::list_objects,
             commands::objects::head_object,

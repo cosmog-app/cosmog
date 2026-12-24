@@ -346,6 +346,10 @@ impl ObjectStore for RegionRetryStore {
         with_retry!(self, bucket, s, s.abort_multipart_upload(bucket, key, upload_id).await)
     }
 
+    async fn multipart_upload_size(&self, bucket: &str, key: &str, upload_id: &str) -> AppResult<u64> {
+        with_retry!(self, bucket, s, s.multipart_upload_size(bucket, key, upload_id).await)
+    }
+
     async fn list_multipart_uploads(
         &self,
         bucket: &str,
