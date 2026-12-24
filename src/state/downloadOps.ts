@@ -27,6 +27,8 @@ export const activeDownloadOps = () => ops.filter(isDownloadOpActive);
 
 export function startDownloadOp(op: Pick<DownloadOp, "id" | "name" | "bucket"> & { files: number; bytes: number }) {
   const { files, bytes, ...rest } = op;
+  // A row of the same download may still be fading out.
+  dropDownloadOp(rest.id);
   setOps(ops.length, { ...rest, state: "running", progress: { files, bytes, done: 0, failed: 0, skipped: 0, bytes_done: 0 } });
 }
 
@@ -36,8 +38,11 @@ export const updateDownloadOp = (id: string, progress: BulkDownloadProgress) =>
 /** Marks the op finished and drops its row after a short moment. */
 export function finishDownloadOp(id: string, state: "done" | "failed" | "canceled") {
   patch(id, (op) => { op.state = state; });
-  setTimeout(() => setOps((list) => list.filter((o) => o.id !== id)), REMOVE_AFTER_MS);
+  setTimeout(() => setOps((list) => list.filter((o) => o.id !== id || isDownloadOpActive(o))), REMOVE_AFTER_MS);
 }
+
+/** Paused: its saved job is shown in Transfers instead. */
+export const dropDownloadOp = (id: string) => setOps((list) => list.filter((o) => o.id !== id));
 
 export function cancelDownloadOp(id: string) {
   patch(id, (op) => { op.state = "canceling"; });

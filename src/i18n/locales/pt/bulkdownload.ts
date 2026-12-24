@@ -39,5 +39,5 @@ export default {
   "bulkDownload.end.canceled": "Download cancelado",
   "bulkDownload.end.stopped": "Download interrompido",
   "bulkDownload.close.title": "Sair com arquivos sendo baixados?",
-  "bulkDownload.close.body": "Fechar o Cosmog interrompe o download. Os arquivos já salvos permanecem; para obter o restante, baixe de novo e ignore os existentes.",
+  "bulkDownload.close.body": "Fechar o Cosmog interrompe o download. Ele será retomado automaticamente na próxima vez que você abrir o app.",
 } satisfies Partial_;

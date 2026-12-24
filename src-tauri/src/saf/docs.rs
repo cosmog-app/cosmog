@@ -26,28 +26,50 @@ pub struct SafTreeDocs {
 const MIME_ANY: &str = "application/octet-stream";
 const TEMP_SUFFIX: &str = ".cosmog-part";
 
-/// Puts `src` in the folder as `name`, replacing a file of that name. It goes in under a temp
-/// name first: an app killed midway must not leave a cut-off file that looks finished.
-pub fn save_file(tree: &dyn DocTree, parent_id: &str, name: &str, src: &Path) -> Result<()> {
-    let old = tree.find(parent_id, name)?;
-    if old.as_ref().is_some_and(Row::is_dir) {
+/// Told the stamps of the file there now and of the one about to replace it; an error stops that.
+pub type MayPlace<'a> = dyn Fn(Option<String>, String) -> Result<()> + 'a;
+
+/// Stamp of a file written straight under its real name: it is whole only at this size.
+pub const DIRECT: &str = "direct:";
+
+fn find_file(tree: &dyn DocTree, parent_id: &str, name: &str) -> Result<Option<Row>> {
+    let row = tree.find(parent_id, name)?;
+    if row.as_ref().is_some_and(Row::is_dir) {
         return Err(Error::new(ErrorKind::AlreadyExists, format!("a folder is in the way: {name}")));
     }
+    Ok(row)
+}
+
+/// Puts `src` in the folder as `name`, replacing a file of that name if `may_place` agrees. It goes
+/// in under a temp name first: an app killed midway must not leave a cut-off file that looks finished.
+pub fn save_file_if(tree: &dyn DocTree, parent_id: &str, name: &str, src: &Path, may_place: &MayPlace) -> Result<()> {
+    find_file(tree, parent_id, name)?;
     let temp_name = format!("{name}{TEMP_SUFFIX}");
     if let Some(stale) = tree.find(parent_id, &temp_name)?.filter(|r| !r.is_dir()) {
         tree.delete(&stale.doc_id)?;
     }
     let temp = tree.create(parent_id, MIME_ANY, &temp_name)?;
-    let written = tree.write(&temp.doc_id, src).and_then(|()| old.as_ref().map_or(Ok(()), |o| tree.delete(&o.doc_id)));
-    if let Err(e) = written {
-        let _ = tree.delete(&temp.doc_id);
-        return Err(e);
-    }
+    let written = tree.write(&temp.doc_id, src).and_then(|()| {
+        // Looked up only now: the write may have taken long.
+        let old = find_file(tree, parent_id, name)?;
+        let new = tree.find(parent_id, &temp_name)?.unwrap_or_default().stamp();
+        may_place(old.as_ref().map(Row::stamp), new)?;
+        old.as_ref().map_or(Ok(()), |o| tree.delete(&o.doc_id))?;
+        Ok(old)
+    });
+    let old = match written {
+        Ok(old) => old,
+        Err(e) => {
+            let _ = tree.delete(&temp.doc_id);
+            return Err(e);
+        }
+    };
     let saved = match tree.rename(&temp.doc_id, name) {
         Ok(r) => r,
         // Not every provider can rename: write it again under the real name.
         Err(_) => {
             let _ = tree.delete(&temp.doc_id);
+            may_place(None, format!("{DIRECT}{}", std::fs::metadata(src)?.len()))?;
             let r = tree.create(parent_id, MIME_ANY, name)?;
             if let Err(e) = tree.write(&r.doc_id, src) {
                 let _ = tree.delete(&r.doc_id);
@@ -263,6 +285,8 @@ pub mod fake {
         /// Writes stop with an error after half the bytes.
         pub disk_full: bool,
         pub lists: Mutex<usize>,
+        /// Changes with every write, like a file's mtime; a rename keeps it.
+        pub mtimes: Mutex<BTreeMap<String, i64>>,
     }
 
     impl FakeTree {
@@ -285,7 +309,9 @@ pub mod fake {
             let d = self.docs.lock().unwrap();
             let (k, v) = d.iter().find(|(k, _)| k.eq_ignore_ascii_case(id))?;
             let mime = if v.is_none() { MIME_DIR } else { MIME_ANY };
-            Some(Row { doc_id: k.clone(), name: k.rsplit('/').next()?.into(), mime: mime.into(), ..Default::default() })
+            let mtime = self.mtimes.lock().unwrap().get(k).copied().unwrap_or(1);
+            let size = v.as_ref().map(|b| b.len() as i64);
+            Some(Row { doc_id: k.clone(), name: k.rsplit('/').next()?.into(), mime: mime.into(), size, mtime, flags: 0 })
         }
 
         fn free_id(&self, parent: &str, name: &str) -> String {
@@ -319,6 +345,9 @@ pub mod fake {
             let bytes = std::fs::read(src)?;
             let n = if self.disk_full { bytes.len() / 2 } else { bytes.len() };
             self.docs.lock().unwrap().insert(id.into(), Some(bytes[..n].to_vec()));
+            let mut m = self.mtimes.lock().unwrap();
+            let next = m.values().max().unwrap_or(&1) + 1;
+            m.insert(id.into(), next);
             if self.disk_full { Err(Error::other("disk full")) } else { Ok(()) }
         }
         fn rename(&self, id: &str, name: &str) -> Result<Row> {
@@ -328,6 +357,11 @@ pub mod fake {
             let new = self.free_id(id.rsplit_once('/').unwrap().0, name);
             let v = self.docs.lock().unwrap().remove(id).unwrap();
             self.docs.lock().unwrap().insert(new.clone(), v);
+            let mut m = self.mtimes.lock().unwrap();
+            if let Some(t) = m.remove(id) {
+                m.insert(new.clone(), t);
+            }
+            drop(m);
             Ok(self.row(&new).unwrap())
         }
         fn delete(&self, id: &str) -> Result<()> {
@@ -340,6 +374,10 @@ pub mod fake {
 mod tests {
     use super::fake::FakeTree;
     use super::*;
+
+    fn save_file(t: &FakeTree, parent: &str, name: &str, src: &Path) -> Result<()> {
+        save_file_if(t, parent, name, src, &|_, _| Ok(()))
+    }
 
     fn save(t: &FakeTree, name: &str, body: &str) -> Result<()> {
         let f = tempfile::NamedTempFile::new().unwrap();

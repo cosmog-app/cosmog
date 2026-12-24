@@ -34,6 +34,7 @@ pub struct PlanFile {
     /// `/`-separated path under the destination, already checked.
     pub rel: String,
     pub size: u64,
+    pub etag: Option<String>,
 }
 
 #[derive(Debug)]
@@ -138,7 +139,7 @@ pub async fn build(
         }
         match names::check(rel, rules) {
             Some(reason) => summary.skip(o.key.clone(), reason),
-            None => files.push((PlanFile { rel: rel.to_string(), size: o.size.max(0) as u64, key: o.key.clone() }, is_archived(&o))),
+            None => files.push((PlanFile { rel: rel.to_string(), size: o.size.max(0) as u64, key: o.key.clone(), etag: o.etag.clone() }, is_archived(&o))),
         }
     }
     // A folder with only a marker has no file to claim its name, so a stand-in does.

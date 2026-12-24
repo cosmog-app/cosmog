@@ -32,5 +32,5 @@ export default {
   "bulkDownload.end.canceled": "下载已取消",
   "bulkDownload.end.stopped": "下载已停止",
   "bulkDownload.close.title": "文件正在下载，确定退出？",
-  "bulkDownload.close.body": "关闭 Cosmog 会停止下载。已保存的文件会保留；要获取其余文件，请重新下载并跳过已有文件。",
+  "bulkDownload.close.body": "关闭 Cosmog 会停止下载。下次打开应用时会自动继续。",
 } satisfies Partial_;

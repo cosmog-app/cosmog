@@ -5,6 +5,7 @@ pub mod encrypt;
 pub mod local_source;
 pub mod manager;
 pub mod saf_dest;
+pub mod saved_file;
 mod semaphore;
 mod sink;
 pub mod source_guard;
@@ -17,6 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use manager::TransferManager;
 pub use source_guard::SourceGuard;
+pub(crate) use worker::remove_leftovers;
 
 /// Progress / lifecycle event emitted by a transfer worker.
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -45,6 +45,8 @@ import { notifyLanded } from "../state/landed";
 import { sidebarCollapsed, setSidebarCollapsed } from "../state/sidebar";
 import { ActiveTransfersBar } from "./mainapp/ActiveTransfersBar";
 import { FolderResumeBanner } from "./mainapp/FolderResumeBanner";
+import { DownloadResumeBanner } from "./mainapp/DownloadResumeBanner";
+import { resumeSavedDownloads } from "./mainapp/downloadResume";
 import { watchFolderJobNotifications } from "./mainapp/folderJobNotify";
 import { useCloseGuard } from "./mainapp/closeGuard";
 import { openDoc, refreshPlugins } from "../state/plugins";
@@ -283,6 +285,7 @@ export default function MainApp() {
   // Folder jobs (desktop only): notifications hook in before the shared poller's first load.
   watchFolderJobNotifications();
   startFolderJobsPoller();
+  void resumeSavedDownloads();
   useCloseGuard();
   // The browser needs to know which files a plugin opens before the Plugins view is visited.
   void refreshPlugins();
@@ -393,6 +396,7 @@ export default function MainApp() {
           </div>
         </Show>
         <FolderResumeBanner />
+        <DownloadResumeBanner />
         <ActiveTransfersBar />
       </main>
       <Show when={openDoc()} keyed>

@@ -132,6 +132,19 @@ impl AppState {
         token
     }
 
+    /// `register_bulk`, unless the op is already running.
+    pub fn try_register_bulk(&self, op_id: &str) -> Option<CancellationToken> {
+        use dashmap::mapref::entry::Entry;
+        match self.bulk_cancels.entry(op_id.to_string()) {
+            Entry::Occupied(_) => None,
+            Entry::Vacant(v) => Some(v.insert(CancellationToken::new()).clone()),
+        }
+    }
+
+    pub fn bulk_running(&self, op_id: &str) -> bool {
+        self.bulk_cancels.contains_key(op_id)
+    }
+
     pub fn unregister_bulk(&self, op_id: &str) {
         self.bulk_cancels.remove(op_id);
     }

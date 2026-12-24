@@ -153,7 +153,8 @@ impl TransferManager {
         opts: GetOptions,
         external_sink: ProgressSink,
     ) -> AppResult<String> {
-        let job = WorkerJob::Download { bucket, key, local_path, opts, resume_part: false };
+        let resume_part = opts.saved.as_ref().is_some_and(|s| s.resume_part);
+        let job = WorkerJob::Download { bucket, key, local_path, opts, resume_part };
         self.enqueue(store, account_id, job, external_sink, None, TransferOrigin::Bulk, None).await
     }
 

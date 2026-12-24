@@ -32,5 +32,5 @@ export default {
   "bulkDownload.end.canceled": "ダウンロードをキャンセルしました",
   "bulkDownload.end.stopped": "ダウンロードを中止しました",
   "bulkDownload.close.title": "ダウンロード中に終了しますか？",
-  "bulkDownload.close.body": "Cosmog を閉じるとダウンロードは停止します。保存済みのファイルは残ります。残りを取得するには、もう一度ダウンロードして既存をスキップしてください。",
+  "bulkDownload.close.body": "Cosmog を閉じるとダウンロードは停止します。次にアプリを開いたときに自動で再開されます。",
 } satisfies Partial_;

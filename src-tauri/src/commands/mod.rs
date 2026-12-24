@@ -6,6 +6,7 @@ pub mod browse;
 pub mod buckets;
 pub mod bulk;
 pub mod bulk_download;
+pub mod bulk_download_jobs;
 pub mod capabilities;
 pub mod encryption;
 pub mod folder_upload;

@@ -8,6 +8,7 @@ use crate::error::{AppError, AppResult};
 use crate::store::{GetOptions, ObjectStore, PutOptions};
 
 use super::saf_dest::SafDest;
+use super::saved_file::stamp_at;
 use super::sink::PartsJournal;
 use super::{ResumeState, SourceStat, TransferCtx};
 
@@ -133,6 +134,9 @@ pub(super) async fn run_download(
     opts: &GetOptions,
     resume_part: bool,
 ) -> AppResult<()> {
+    if let Some(s) = &opts.saved {
+        s.check_version(store, bucket, key).await?;
+    }
     let Some(saf) = SafDest::parse(to.dest) else {
         return download_to_path(store, ctx, db, account_id, bucket, key, to.dest, opts, resume_part).await;
     };
@@ -140,11 +144,13 @@ pub(super) async fn run_download(
     tokio::fs::create_dir_all(&stage).await?;
     let file = stage.join("data");
     let result = async {
-        download_to_path(store, ctx, db, account_id, bucket, key, &file, opts, false).await?;
+        // The checks are about the final place, not the cached copy.
+        let stage_opts = GetOptions { saved: None, ..opts.clone() };
+        download_to_path(store, ctx, db, account_id, bucket, key, &file, &stage_opts, false).await?;
         if ctx.cancel.is_cancelled() {
             return Err(AppError::Canceled(format!("transfer {} canceled", ctx.transfer_id)));
         }
-        saf.save(file.clone()).await
+        saf.save(file.clone(), opts.saved.clone()).await
     }
     .await;
     let _ = tokio::fs::remove_dir_all(&stage).await;
@@ -253,12 +259,14 @@ async fn download_to_path(
             let identity = crate::crypto::parse_identity(&secret)?;
             let dec = sibling(dest, DEC_SUFFIX);
             crate::crypto::decrypt_file(&part, &dec, identity).await?;
+            before_place(opts, dest, &dec).await?;
             tokio::fs::rename(&dec, dest).await?;
             let _ = tokio::fs::remove_file(&part).await;
         } else {
             if marked && !explicit_range {
                 tracing::warn!(key, "object marked encrypted but not age ciphertext; saved raw");
             }
+            before_place(opts, dest, &part).await?;
             tokio::fs::rename(&part, dest).await?;
         }
         let _ = tokio::fs::remove_file(&etag_file).await;
@@ -271,6 +279,17 @@ async fn download_to_path(
         let _ = tokio::fs::remove_file(sibling(dest, DEC_SUFFIX)).await;
     }
     finish
+}
+
+async fn before_place(opts: &GetOptions, dest: &Path, new: &Path) -> AppResult<()> {
+    let Some(s) = &opts.saved else { return Ok(()) };
+    s.before_place(stamp_at(dest).await, stamp_at(new).await.unwrap_or_default()).await
+}
+
+/// Drops what a killed download of `dest` left beside it.
+pub(crate) async fn remove_leftovers(dest: &Path) {
+    remove_download_temps(&sibling(dest, PART_SUFFIX)).await;
+    let _ = tokio::fs::remove_file(sibling(dest, DEC_SUFFIX)).await;
 }
 
 const PART_SUFFIX: &str = ".cosmog-part";

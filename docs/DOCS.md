@@ -63,7 +63,7 @@ src/
   styles/     CSS, one file per feature area
 src-tauri/
   src/commands/   Tauri command handlers, one file per domain (full list: invoke_handler in lib.rs)
-  src/db/         SQLite schema + domain methods (cache/: objects, index, browse, search, facets, stats; folder_upload/: jobs, items)
+  src/db/         SQLite schema + domain methods (cache/: objects, index, browse, search, facets, stats; folder_upload/: jobs, items; bulk_download)
   src/store/      ObjectStore trait + S3Store (s3/: download, upload, copy, classify), logging, region retry, Android TLS
   src/transfer/   TransferManager (manager), worker, sink (progress + parts journal), semaphore, encrypt
   src/mcp/        Local MCP server (desktop only): mod, auth, tools, format
@@ -136,8 +136,20 @@ Saves a remote folder, or the files selected in the list, as separate local file
 - **Names** (`names.rs`): keys that would leave the destination, that this OS cannot create, that are too long with the worker's temp suffix, or that clash (case-insensitive systems, a file named like a folder) are left out and listed with a reason.
 - **Check** (`local.rs`): counts files already at the destination. If there are any, the user must pick skip or overwrite. Each file is checked again right before it is queued. Folders are created level by level and a local link that leaves the destination is refused.
 - **Run** (`run.rs`): at most min(2 x `transfer_concurrency`, 32) files are in the transfer queue. Rows have origin `bulk`: no per-file notifications, one item in the bottom bar. Failed files stay in Transfers for retry; above 200 files the finished rows are dropped. 20 failures in a row stop the job, except for archived or deleted objects.
-- **Android** (`dest.rs`, `tree.rs`, `transfer/saf_dest.rs`, `saf/docs.rs`): the destination is a SAF tree picked with write access. Each file is completed (and decrypted) in the app's `dl_stage` folder, copied into the tree under a temp name, then renamed, so a killed app leaves no cut-off file with a final name. Characters Android would silently replace count as invalid names. The grant is dropped once no running or failed file needs it, and a foreground service runs for as long as the job does. A file briefly needs its size twice.
-- **Limits:** the job itself is not saved. Quitting (which asks first) loses the files not yet queued; downloading again with "skip" fetches the rest. Free disk space is not checked up front.
+- **Android** (`dest.rs`, `tree.rs`, `transfer/saf_dest.rs`, `saf/docs.rs`): the destination is a SAF tree picked with write access. Each file is completed (and decrypted) in the app's `dl_stage` folder, copied into the tree under a temp name, then renamed, so a killed app leaves no cut-off file with a final name. Characters Android would silently replace count as invalid names. The grant is dropped once no saved job, running file or failed file needs it, and a foreground service runs for as long as the job does. A file briefly needs its size twice.
+- **Limits:** free disk space is not checked up front.
+
+### Saved jobs
+
+An accepted download survives a quit or crash (`saved.rs`, `jobs.rs`, `db/bulk_download.rs`, `commands/bulk_download_jobs.rs`).
+
+- **Tables:** `bulk_download_jobs` holds the job and its counters, `bulk_download_items` only what is left to do. Items are written in batches of 1000 before the first file starts; finished ones are deleted, and so is the whole job once nothing is left. A job cut off while being saved is dropped at startup. There is no foreign key on the account: a job of a removed account stays until discarded.
+- **Restart:** as with folder uploads, a job that was running goes on by itself (the frontend calls `bulk_download_resume` once at startup and shows a banner with Pause); a paused one waits in Transfers for Resume or Discard. Pausing keeps the job but not the partial files in flight; after a crash a partial file continues if the object is still the same.
+- **Never twice, never the user's file:** a stamp (size and mtime) of each file the user agreed to replace is stored when they accept. Right before a finished download takes its name, the worker records the stamp it will have (`transfer/saved_file.rs`) and looks at the destination once more. So a file found after a restart is either ours (done), the one that may be replaced, or changed since (kept). Without mtimes, or when in doubt, it is kept.
+- **Errors:** a missing destination (also an empty mount folder whose drive is gone), account or bucket, or no network, refuses the resume. An object that changed since the user accepted fails once with `conflict`, and the next resume takes the new version. A job that gave up or has failed files stays paused with its error.
+- **Transfers rows:** failed files also stay there for a retry by hand. On resume the job deletes ended rows of its files, and leaves a file to its row if that is running.
+- **Android:** a saved job holds the tree grant (`tree_in_use`) and discarding releases it. If access was lost, Resume asks for the same folder again.
+- **Limits:** stamps protect against a killed app, not against a power cut that loses file data already reported as written.
 
 ## Unfinished Uploads
 
@@ -239,7 +251,7 @@ keeps drafts, and brokers the clipboard. Full design, protocol and security mode
 
 ## Database
 
-SQLite at `{app_data_dir}/cosmog.sqlite`, WAL mode, foreign keys on. Tables: `accounts`, `transfers`, `bucket_index`, `cached_objects` (+ FTS5 trigram `cached_objects_fts`), `prefix_sync`, `settings`, `account_capabilities`, `bucket_capabilities`, `request_logs`, `bucket_encryption`, `nw_watch`, `nw_file_state`, `nw_file_retry`, `folder_upload_jobs`, `folder_upload_items`, `folder_upload_counts`. `transfers.job_id` (migration 21) marks rows owned by a folder job. Domain methods live in `src-tauri/src/db/`.
+SQLite at `{app_data_dir}/cosmog.sqlite`, WAL mode, foreign keys on. Tables: `accounts`, `transfers`, `bucket_index`, `cached_objects` (+ FTS5 trigram `cached_objects_fts`), `prefix_sync`, `settings`, `account_capabilities`, `bucket_capabilities`, `request_logs`, `bucket_encryption`, `nw_watch`, `nw_file_state`, `nw_file_retry`, `folder_upload_jobs`, `folder_upload_items`, `folder_upload_counts`, `bulk_download_jobs`, `bulk_download_items`. `transfers.job_id` (migration 21) marks rows owned by a folder job. Domain methods live in `src-tauri/src/db/`.
 
 ## i18n
 

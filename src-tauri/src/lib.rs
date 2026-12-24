@@ -304,6 +304,9 @@ pub fn run() {
                 if let Err(e) = plugin_registry.reload(&db).await {
                     tracing::warn!("plugin registry load failed: {e}");
                 }
+                if let Err(e) = db.bd_drop_unsaved().await {
+                    tracing::warn!("bd_drop_unsaved failed: {e}");
+                }
                 // Reap transfers orphaned by a crash so the UI shows no ghost-running rows.
                 // Desktop only: on Android the sibling :nightwatch process may own live rows.
                 #[cfg(not(target_os = "android"))]
@@ -367,6 +370,9 @@ pub fn run() {
                     static SCHEDULER_CANCEL: std::sync::OnceLock<
                         tokio_util::sync::CancellationToken,
                     > = std::sync::OnceLock::new();
+                    if let Err(e) = state.db.bd_purge_discarded().await {
+                        tracing::warn!("bd_purge_discarded failed: {e}");
+                    }
                     // Folder jobs: drop unapproved, prune, sweep orphan job rows, resume (after the reap above).
                     folder_upload::startup(&state).await;
                     let _ = SCHEDULER_CANCEL.set(scheduler::spawn(state.clone()));
@@ -481,6 +487,10 @@ pub fn run() {
             commands::bulk_download::bulk_download_plan,
             commands::bulk_download::bulk_download_check,
             commands::bulk_download::bulk_download_start,
+            commands::bulk_download_jobs::bulk_download_list_jobs,
+            commands::bulk_download_jobs::bulk_download_resume,
+            commands::bulk_download_jobs::bulk_download_pause,
+            commands::bulk_download_jobs::bulk_download_discard,
 
             commands::capabilities::probe_account_capabilities,
             commands::capabilities::probe_bucket_capabilities,

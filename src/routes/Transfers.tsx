@@ -1,4 +1,4 @@
-import { createSignal, createEffect, createMemo, For, Show, onCleanup } from "solid-js";
+import { createSignal, createEffect, createMemo, For, Index, Show, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { currentView } from "../state/app";
 import {
@@ -17,6 +17,9 @@ import Spinner from "../utils/Spinner";
 import { t } from "../i18n";
 import { visibleFolderJobs, folderUploadSupported, refreshFolderJobs, isJobFinished } from "../state/folderJobs";
 import { folderUploadClearFinished } from "../api/folderUpload";
+import { downloadRows, refreshDownloadJobs } from "../state/downloadJobs";
+import { DownloadJobRow } from "./transfers/DownloadJobRow";
+import { downloadMatches } from "./transfers/downloadJobHelpers";
 import { FolderJobRow } from "./transfers/FolderJobRow";
 import { jobMatches, type TransferFilter as Filter } from "./transfers/folderJobHelpers";
 
@@ -72,6 +75,7 @@ export default function Transfers() {
   createEffect(() => {
     if (currentView() !== "transfers") return;
     load();
+    void refreshDownloadJobs();
     let cur = 700;
     let timer = setInterval(load, cur);
     const rateTimer = setInterval(() => {
@@ -129,6 +133,8 @@ export default function Transfers() {
   // Folder jobs render as one row each, above the per-file list.
   const jobsShown = createMemo(() => visibleFolderJobs().filter((j) => jobMatches(j, filter())));
 
+  const downloadsShown = createMemo(() => downloadRows().filter((r) => downloadMatches(r, filter())));
+
   const filtered = createMemo(() => {
     let list: Transfer[] = transfers;
     switch (filter()) {
@@ -153,6 +159,10 @@ export default function Transfers() {
     for (const j of visibleFolderJobs()) {
       c.all++;
       for (const f of ["active", "done", "failed", "canceled"] as const) if (jobMatches(j, f)) c[f]++;
+    }
+    for (const r of downloadRows()) {
+      c.all++;
+      for (const f of ["active", "failed"] as const) if (downloadMatches(r, f)) c[f]++;
     }
     return c;
   });
@@ -207,7 +217,7 @@ export default function Transfers() {
       </Show>
 
       <Show when={!loading()}>
-        <Show when={filtered().length > 0 || jobsShown().length > 0}
+        <Show when={filtered().length > 0 || jobsShown().length > 0 || downloadsShown().length > 0}
               fallback={
                 <div class="empty-state">
                   <span class="empty-icon"><IconTransfer size={36} /></span>
@@ -224,6 +234,10 @@ export default function Transfers() {
             <Show when={jobsShown().length > 0}>
               <div class="fu-section-title">{t("folderUpload.section.title")}</div>
               <For each={jobsShown()}>{(j) => <FolderJobRow job={j} />}</For>
+            </Show>
+            <Show when={downloadsShown().length > 0}>
+              <div class="fu-section-title">{t("bulkDownload.section.title")}</div>
+              <Index each={downloadsShown()}>{(r) => <DownloadJobRow row={r()} />}</Index>
             </Show>
             <For each={filtered()}>
               {(t) => (

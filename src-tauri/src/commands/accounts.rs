@@ -240,6 +240,7 @@ pub async fn update_account(
 pub async fn delete_account(app: tauri::AppHandle, state: State<'_, AppState>, id: String) -> AppResult<()> {
     // Folder jobs first: their cancel aborts the multipart uploads the cascade would orphan.
     crate::folder_upload::cancel_jobs_for(&*state, &id, None).await;
+    super::bulk_download_jobs::pause_jobs_for(&state, &id, None).await;
     // Cancel active transfers first so workers stop before the DB rows are
     // cascade-deleted (transfers/cache/index rows swept by ON DELETE CASCADE).
     if let Err(e) = state.transfers.cancel_for_account(&id).await {

@@ -22,6 +22,11 @@ impl Row {
         self.mime == MIME_DIR
     }
 
+    /// See `transfer::saved_file::stamp`.
+    pub fn stamp(&self) -> String {
+        crate::transfer::saved_file::stamp(self.size.unwrap_or(0).max(0) as u64, self.mtime.max(0) as u128)
+    }
+
     pub fn is_virtual(&self) -> bool {
         self.flags & FLAG_VIRTUAL_DOCUMENT != 0
     }

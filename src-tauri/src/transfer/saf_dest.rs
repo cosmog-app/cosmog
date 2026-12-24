@@ -4,7 +4,8 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
-use crate::saf::docs::{save_file, SafTreeDocs};
+use super::saved_file::SavedFile;
+use crate::saf::docs::{save_file_if, SafTreeDocs};
 use crate::saf::uri;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -31,9 +32,14 @@ impl SafDest {
     }
 
     /// Copies a finished download out of the app's cache.
-    pub async fn save(self, src: PathBuf) -> AppResult<()> {
+    pub async fn save(self, src: PathBuf, saved: Option<SavedFile>) -> AppResult<()> {
+        let rt = tokio::runtime::Handle::current();
         tokio::task::spawn_blocking(move || {
-            save_file(&SafTreeDocs { tree_uri: self.tree_uri.clone() }, &self.parent_id, &self.name, &src)
+            let ok = |now: Option<String>, new: String| match &saved {
+                Some(s) => rt.block_on(s.before_place(now, new)).map_err(std::io::Error::other),
+                None => Ok(()),
+            };
+            save_file_if(&SafTreeDocs { tree_uri: self.tree_uri.clone() }, &self.parent_id, &self.name, &src, &ok)
                 .map_err(|e| tree_err(&self.tree_uri, e))
         })
         .await

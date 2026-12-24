@@ -138,6 +138,9 @@ pub async fn tree_in_use(db: &Db, uri: &str) -> AppResult<bool> {
     if db.bulk_saf_targets().await?.iter().any(|t| same_tree(t, uri)) {
         return Ok(true);
     }
+    if db.bd_roots().await?.iter().any(|r| same_tree(r, uri)) {
+        return Ok(true);
+    }
     let watches = db.list_watches().await?;
     Ok(watches.iter().any(|w| w.tree_uri.as_deref().is_some_and(|t| same_tree(t, uri))))
 }

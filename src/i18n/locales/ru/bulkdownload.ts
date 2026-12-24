@@ -53,5 +53,5 @@ export default {
   "bulkDownload.end.canceled": "Скачивание отменено",
   "bulkDownload.end.stopped": "Скачивание остановлено",
   "bulkDownload.close.title": "Выйти во время скачивания?",
-  "bulkDownload.close.body": "Если закрыть Cosmog, скачивание остановится. Уже сохранённые файлы останутся; чтобы получить остальные, скачайте снова и пропустите существующие.",
+  "bulkDownload.close.body": "Если закрыть Cosmog, скачивание остановится. Оно автоматически продолжится при следующем открытии приложения.",
 } satisfies Partial_;

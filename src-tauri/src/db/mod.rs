@@ -3,6 +3,7 @@
 //! [`MIGRATIONS`], tracked in `schema_migrations`. MIGRATIONS is append-only.
 
 pub mod accounts;
+pub mod bulk_download;
 pub mod cache;
 pub mod capabilities;
 pub mod encryption;
@@ -678,6 +679,44 @@ const MIGRATIONS: &[Migration] = &[
             );
             INSERT OR IGNORE INTO plugin_version_floor (id, version)
                 SELECT id, version FROM plugins WHERE source = 'registry';
+        "#,
+    },
+    Migration {
+        version: 27,
+        // Accepted folder and multi-file downloads. Items are what is left to do; finished ones
+        // are deleted. No foreign key on the account: the job outlives it until discarded.
+        sql: r#"
+            CREATE TABLE IF NOT EXISTS bulk_download_jobs (
+                id          TEXT PRIMARY KEY,
+                account_id  TEXT NOT NULL,
+                bucket      TEXT NOT NULL,
+                name        TEXT NOT NULL,
+                root        TEXT NOT NULL,
+                mount       TEXT,
+                on_existing TEXT NOT NULL,
+                state       TEXT NOT NULL,
+                files       INTEGER NOT NULL,
+                bytes       INTEGER NOT NULL,
+                done        INTEGER NOT NULL DEFAULT 0,
+                skipped     INTEGER NOT NULL DEFAULT 0,
+                failed      INTEGER NOT NULL DEFAULT 0,
+                bytes_done  INTEGER NOT NULL DEFAULT 0,
+                error       TEXT,
+                created_at  INTEGER NOT NULL,
+                updated_at  INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS bulk_download_items (
+                job_id TEXT NOT NULL,
+                key    TEXT NOT NULL,
+                rel    TEXT NOT NULL,
+                dir    INTEGER NOT NULL DEFAULT 0,
+                size   INTEGER NOT NULL DEFAULT 0,
+                etag   TEXT,
+                old    TEXT,
+                wrote  TEXT,
+                PRIMARY KEY (job_id, key),
+                FOREIGN KEY(job_id) REFERENCES bulk_download_jobs(id) ON DELETE CASCADE
+            ) WITHOUT ROWID;
         "#,
     },
 ];

@@ -39,5 +39,5 @@ export default {
   "bulkDownload.end.canceled": "Download canceled",
   "bulkDownload.end.stopped": "Download stopped",
   "bulkDownload.close.title": "Quit while files are downloading?",
-  "bulkDownload.close.body": "Closing Cosmog stops the download. Files already saved stay; to get the rest, download again and skip existing files.",
+  "bulkDownload.close.body": "Closing Cosmog stops the download. It resumes automatically the next time you open the app.",
 } satisfies Messages;

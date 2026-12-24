@@ -133,6 +133,9 @@ pub struct GetOptions {
     /// Where a fresh download records the ETag it is writing, for a later `resume_etag`.
     #[serde(skip)]
     pub etag_file: Option<PathBuf>,
+    /// File of a saved bulk download. Not persisted: a retry by hand is a plain download.
+    #[serde(skip)]
+    pub saved: Option<crate::transfer::saved_file::SavedFile>,
 }
 
 /// `deleted` = keys confirmed gone; `errors` = per-key failures (caller decides handling).

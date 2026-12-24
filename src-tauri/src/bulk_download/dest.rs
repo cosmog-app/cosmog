@@ -30,6 +30,48 @@ impl Dest {
         Ok(Self::Tree { uri, dirs: Arc::new(Mutex::new(dirs)) })
     }
 
+    /// Of a saved job: it must still be the same folder, not one a link was pointed to since.
+    pub async fn reopen(root: &str, mount: Option<&str>) -> AppResult<Self> {
+        let dest = Self::open(root).await;
+        if crate::saf::is_content_uri(root) {
+            return dest;
+        }
+        dest.ok().filter(|d| d.root() == root && d.mount().as_deref() == mount).ok_or_else(|| AppError::FolderSourceUnavailable(root.into()))
+    }
+
+    pub fn mount(&self) -> Option<String> {
+        match self {
+            Self::Local { root, .. } => local::mount_point(root),
+            Self::Tree { .. } => None,
+        }
+    }
+
+    /// Every target path in it starts with this.
+    pub fn root(&self) -> String {
+        match self {
+            Self::Local { root, .. } => display_root(root).to_string_lossy().into_owned(),
+            Self::Tree { uri, .. } => uri.clone(),
+        }
+    }
+
+    /// Stamps of the files that are there now, in the order of `files`.
+    pub async fn stamps(&self, plan: Arc<Plan>, files: std::ops::Range<usize>) -> AppResult<Vec<Option<String>>> {
+        let stamp = |s: State| if let State::File(s) = s { Some(s) } else { None };
+        match self {
+            Self::Local { root, .. } => {
+                let root = root.clone();
+                tokio::task::spawn_blocking(move || {
+                    plan.files[files].iter().map(|f| stamp(local::state_of(&local::join(&root, &f.rel)))).collect()
+                })
+                .await
+                .map_err(|e| AppError::Internal(e.to_string()))
+            }
+            Self::Tree { .. } => {
+                self.in_tree(move |d| plan.files[files].iter().map(|f| d.state_of(&f.rel).map(stamp)).collect()).await
+            }
+        }
+    }
+
     /// `root` from `local::resolve_root`.
     pub fn local(root: PathBuf) -> Self {
         Self::Local { dirs: DirMaker::new(root.clone()), root }

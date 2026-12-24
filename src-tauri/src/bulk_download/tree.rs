@@ -8,8 +8,14 @@ use super::local::{LocalCheck, State};
 use super::plan::Plan;
 use crate::saf::docs::{create_dir, DocTree};
 
-/// Name (lowercase, local storage ignores case) -> folder id, or None for a file.
-type Listing = HashMap<String, Option<String>>;
+enum Entry {
+    Dir(String),
+    /// With its stamp.
+    File(String),
+}
+
+/// By name in lowercase: local storage ignores case.
+type Listing = HashMap<String, Entry>;
 
 enum Dir {
     Found(String),
@@ -32,7 +38,10 @@ impl TreeDirs {
     fn listing(&mut self, id: &str) -> Result<&mut Listing> {
         if !self.listed.contains_key(id) {
             let rows = self.tree.list(id)?;
-            let l = rows.into_iter().map(|r| (r.name.to_lowercase(), r.is_dir().then_some(r.doc_id))).collect();
+            let l = rows
+                .into_iter()
+                .map(|r| (r.name.to_lowercase(), if r.is_dir() { Entry::Dir(r.doc_id) } else { Entry::File(r.stamp()) }))
+                .collect();
             self.listed.insert(id.to_string(), l);
         }
         Ok(self.listed.get_mut(id).expect("just listed"))
@@ -42,13 +51,13 @@ impl TreeDirs {
         let mut id = self.tree.root_id();
         for seg in rel_dir.split('/').filter(|s| !s.is_empty()) {
             let name = seg.to_lowercase();
-            id = match self.listing(&id)?.get(&name).cloned() {
-                Some(Some(sub)) => sub,
-                Some(None) => return Ok(Dir::Blocked),
+            id = match self.listing(&id)?.get(&name) {
+                Some(Entry::Dir(sub)) => sub.clone(),
+                Some(Entry::File(_)) => return Ok(Dir::Blocked),
                 None if !create => return Ok(Dir::Missing),
                 None => {
                     let made = create_dir(&*self.tree, &id, seg)?.doc_id;
-                    self.listing(&id)?.insert(name, Some(made.clone()));
+                    self.listing(&id)?.insert(name, Entry::Dir(made.clone()));
                     self.listed.insert(made.clone(), Listing::new());
                     made
                 }
@@ -68,22 +77,25 @@ impl TreeDirs {
     pub fn state_in(&mut self, dir_id: &str, name: &str) -> Result<State> {
         Ok(match self.listing(dir_id)?.get(&name.to_lowercase()) {
             None => State::Free,
-            Some(None) => State::File,
-            Some(Some(_)) => State::Blocked,
+            Some(Entry::File(stamp)) => State::File(stamp.clone()),
+            Some(Entry::Dir(_)) => State::Blocked,
         })
     }
 
     /// Creates nothing.
+    pub fn state_of(&mut self, rel: &str) -> Result<State> {
+        let (dir, name) = split(rel);
+        Ok(match self.dir(dir, false)? {
+            Dir::Found(id) => self.state_in(&id, name)?,
+            Dir::Missing => State::Free,
+            Dir::Blocked => State::Blocked,
+        })
+    }
+
     pub fn check(&mut self, plan: &Plan) -> Result<LocalCheck> {
         let mut out = LocalCheck::default();
         for f in &plan.files {
-            let (dir, name) = split(&f.rel);
-            let state = match self.dir(dir, false)? {
-                Dir::Found(id) => self.state_in(&id, name)?,
-                Dir::Missing => State::Free,
-                Dir::Blocked => State::Blocked,
-            };
-            out.count(state);
+            out.count(self.state_of(&f.rel)?);
         }
         Ok(out)
     }
@@ -101,7 +113,7 @@ mod tests {
     use crate::saf::docs::fake::FakeTree;
 
     fn plan(rels: &[&str]) -> Plan {
-        let files = rels.iter().map(|r| PlanFile { key: r.to_string(), rel: r.to_string(), size: 1 }).collect();
+        let files = rels.iter().map(|r| PlanFile { key: r.to_string(), rel: r.to_string(), size: 1, etag: None }).collect();
         Plan { account_id: "a".into(), bucket: "b".into(), files, dirs: vec![], summary: PlanSummary::default() }
     }
 

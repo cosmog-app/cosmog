@@ -57,6 +57,8 @@ pub struct MemStore {
     pub gets_peak: AtomicU64,
     /// Keys whose GET says the object is archived.
     pub get_archived: Mutex<Vec<String>>,
+    /// Error code only GETs fail with while set.
+    pub fail_gets: Mutex<Option<&'static str>>,
     next: AtomicU64,
 }
 
@@ -236,7 +238,7 @@ impl ObjectStore for MemStore {
                 (Some(_), Some(i)) => {
                     prefixes.insert(format!("{prefix}{}", &rest[..=i]));
                 }
-                _ => objects.push(meta(k, v.len(), None, None)),
+                _ => objects.push(meta(k, v.len(), None, self.etag_of(k))),
             }
         }
         let truncated = *self.truncate_listing.lock().unwrap();
@@ -343,6 +345,9 @@ impl ObjectStore for MemStore {
             return Err(AppError::Archived(key.into()));
         }
         self.check()?;
+        if let Some(c) = *self.fail_gets.lock().unwrap() {
+            return Err(err(c));
+        }
         let data = self.objects.lock().unwrap().get(key).cloned().ok_or_else(|| AppError::ObjectNotFound(key.into()))?;
         tokio::fs::write(&dest, &data).await?;
         let bytes = data.len() as u64;

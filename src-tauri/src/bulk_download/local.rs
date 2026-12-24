@@ -7,6 +7,7 @@ use serde::Serialize;
 
 use super::plan::Plan;
 use crate::error::{AppError, AppResult};
+use crate::transfer::saved_file::stamp_of;
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct LocalCheck {
@@ -20,7 +21,7 @@ impl LocalCheck {
     pub fn count(&mut self, state: State) {
         match state {
             State::Free => {}
-            State::File => self.existing += 1,
+            State::File(_) => self.existing += 1,
             State::Blocked => self.blocked += 1,
         }
     }
@@ -49,10 +50,28 @@ pub fn check(plan: &Plan, root: &Path) -> LocalCheck {
     out
 }
 
+/// Where the file system holding `path` is mounted. An unplugged drive can leave its empty mount
+/// folder behind, which only this tells from the drive.
+#[cfg(unix)]
+pub fn mount_point(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = |p: &Path| std::fs::metadata(p).ok().map(|m| m.dev());
+    let here = dev(path)?;
+    let top = path.ancestors().take_while(|p| dev(p) == Some(here)).last()?;
+    Some(top.to_string_lossy().into_owned())
+}
+
+/// A missing drive has no path here.
+#[cfg(not(unix))]
+pub fn mount_point(_: &Path) -> Option<String> {
+    None
+}
+
 #[derive(Debug, PartialEq)]
 pub enum State {
     Free,
-    File,
+    /// With its stamp, see `transfer::saved_file`.
+    File(String),
     Blocked,
 }
 
@@ -60,7 +79,7 @@ pub fn state_of(dest: &Path) -> State {
     match std::fs::symlink_metadata(dest) {
         // A link counts as a file even when it dangles: replacing it is the user's call.
         Ok(m) if m.is_dir() => State::Blocked,
-        Ok(_) => State::File,
+        Ok(m) => State::File(stamp_of(&m)),
         Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => State::Blocked,
         Err(_) => State::Free,
     }
@@ -102,5 +121,17 @@ impl DirMaker {
             self.ready.insert(cur.clone());
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mount_is_told_from_the_folder_it_covers() {
+        assert_eq!(mount_point(Path::new("/")).as_deref(), Some("/"));
+        assert_eq!(mount_point(Path::new("/proc/self/fd")).as_deref(), Some("/proc"));
+        assert_eq!(mount_point(Path::new("/no/such/folder")), None);
     }
 }

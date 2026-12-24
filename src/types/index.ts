@@ -115,9 +115,26 @@ export interface BulkDownloadProgress {
 
 export interface BulkDownloadOutcome extends BulkDownloadProgress {
   canceled: boolean;
+  /** Canceled to go on later. */
+  paused?: boolean;
   /** Wire error when it gave up early. */
   stopped: string | null;
   first_error: { key: string; error: string } | null;
+}
+
+export interface BulkDownloadJob extends BulkDownloadProgress {
+  id: string;
+  account_id: string;
+  bucket: string;
+  /** Folder name; empty for selected files. */
+  name: string;
+  root: string;
+  on_existing: "skip" | "overwrite";
+  state: "running" | "paused";
+  /** Running now; a `running` job that is not was cut off by a crash or quit. */
+  live: boolean;
+  error: string | null;
+  created_at: number;
 }
 
 export type TransferEvent =
