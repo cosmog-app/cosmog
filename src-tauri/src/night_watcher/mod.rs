@@ -87,6 +87,10 @@ static WATCHER_OK: std::sync::LazyLock<dashmap::DashSet<String>> =
 static FORCE_SCAN: std::sync::LazyLock<dashmap::DashSet<String>> =
     std::sync::LazyLock::new(dashmap::DashSet::new);
 
+// Watches with a failed upload since their last scan: no file event will bring those files back.
+static RETRY_PENDING: std::sync::LazyLock<dashmap::DashSet<String>> =
+    std::sync::LazyLock::new(dashmap::DashSet::new);
+
 /// Returns whether the health actually changed.
 #[cfg_attr(target_os = "android", allow(dead_code))]
 fn set_watcher_ok(watch_id: &str, ok: bool) -> bool {
@@ -106,6 +110,7 @@ fn request_rescan(watch_id: &str) {
 fn forget_watcher(watch_id: &str) {
     WATCHER_OK.remove(watch_id);
     FORCE_SCAN.remove(watch_id);
+    RETRY_PENDING.remove(watch_id);
 }
 
 /// Forces the next tick to scan every enabled watch on (account, bucket). Best-effort, never fails.
@@ -123,9 +128,10 @@ pub async fn rescan_bucket(db: &Db, account_id: &str, bucket: &str) {
     }
 }
 
-/// Events cover changes between scans, so a healthy watcher stretches the scan to a backstop.
+/// Events cover changes between scans, so a healthy watcher stretches the scan to a backstop,
+/// unless a failed upload waits for its retry.
 fn scan_interval(watch_id: &str, full_scan_secs: i64) -> i64 {
-    if WATCHER_OK.contains(watch_id) {
+    if WATCHER_OK.contains(watch_id) && !RETRY_PENDING.contains(watch_id) {
         full_scan_secs.max(WATCHED_SCAN_SECS)
     } else {
         full_scan_secs
@@ -234,6 +240,7 @@ async fn run_once<S: NwCtx>(state: &S, token: &CancellationToken) -> AppResult<(
             continue;
         }
         FORCE_SCAN.remove(&w.id);
+        RETRY_PENDING.remove(&w.id);
         let _ = crate::saf::nw_wakelock_heartbeat();
         let state = state.clone();
         let task_token = token.clone();
@@ -286,6 +293,11 @@ pub async fn reconcile_dir_for_test<S: NwCtx>(
     abs: &Path,
 ) -> u64 {
     desktop::reconcile_dir(state, watch, &fs::Matcher::build(watch), rel_dir, abs).await
+}
+
+#[cfg(feature = "nw-test-hooks")]
+pub fn set_watcher_ok_for_test(watch_id: &str, ok: bool) {
+    set_watcher_ok(watch_id, ok);
 }
 
 #[cfg(feature = "nw-test-hooks")]

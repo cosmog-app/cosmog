@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use tracing::{debug, info, warn};
 
-use super::{NwCtx, DIRTY, MAX_UPLOAD_RETRIES, RETRY_PAUSE_SECS, UPLOADS};
+use super::{NwCtx, DIRTY, MAX_UPLOAD_RETRIES, RETRY_PAUSE_SECS, RETRY_PENDING, UPLOADS};
 use crate::db::night_watcher::{FileState, NightWatch};
 use crate::error::AppResult;
 use crate::store::PutOptions;
@@ -188,6 +188,7 @@ async fn recheck_if_dirty<S: NwCtx>(state: &S, watch_id: &str, rel_path: &str) {
 }
 
 pub(super) async fn record_failure<S: NwCtx>(state: &S, watch_id: &str, rel_path: &str) {
+    RETRY_PENDING.insert(watch_id.to_string());
     match state
         .db()
         .file_retry_record_failure(watch_id, rel_path, MAX_UPLOAD_RETRIES, RETRY_PAUSE_SECS)

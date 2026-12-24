@@ -44,6 +44,8 @@
 #![cfg(feature = "nw-test-hooks")]
 
 mod common;
+#[path = "common/mem_store.rs"]
+mod mem_store;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -55,7 +57,7 @@ use cosmog_lib::db::Db;
 use cosmog_lib::error::AppResult;
 use cosmog_lib::night_watcher::{
     reconcile_dir_for_test, reconcile_file_for_test, reconcile_watch_for_test, rescan_bucket,
-    run_once_for_test, NwCtx,
+    run_once_for_test, set_watcher_ok_for_test, NwCtx,
 };
 use cosmog_lib::store::{GetOptions, ListOptions, ObjectStore};
 use cosmog_lib::transfer::{TransferCtx, TransferManager};
@@ -790,4 +792,60 @@ async fn encryption_change_forces_scan_of_that_bucket_only() {
     assert_eq!(last_scan("w-other").await, Some(past));
 
     drop(tmp);
+}
+
+/// Uploads fail once, the network returns, and one user-chosen interval (300 s) passes.
+async fn retried_after_outage(watch_id: &str, watcher_ok: bool) -> bool {
+    let store = mem_store::MemStore::new();
+    let (ctx, _tmp, acct) = make_ctx(store.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    tokio::fs::write(dir.path().join("a.txt"), b"alpha").await.unwrap();
+    ctx.db
+        .insert_watch(
+            watch_id,
+            NewWatch {
+                account_id: acct,
+                bucket: "b".into(),
+                local_dir: dir.path().to_string_lossy().to_string(),
+                key_prefix: String::new(),
+                ignore_file: None,
+                full_scan_secs: 300,
+                tree_uri: None,
+            },
+        )
+        .await
+        .unwrap();
+    set_watcher_ok_for_test(watch_id, watcher_ok);
+    // Not retriable inside the transfer worker, so the failure is final for this upload.
+    *store.fail.lock().unwrap() = Some("access_denied");
+    run_once_for_test(&ctx).await.unwrap();
+    wait_for(|| {
+        let (c, id) = (ctx.clone(), watch_id.to_string());
+        async move {
+            let failed = c.transfers.list(None).await.unwrap().iter().any(|t| t.status == cosmog_lib::db::transfers::TransferStatus::Failed);
+            let scanned = c.db.get_watch(&id).await.unwrap().unwrap().last_scan_at.is_some();
+            let released = c.claims.lock().unwrap().is_empty();
+            (failed && scanned && released).then_some(())
+        }
+    })
+    .await
+    .expect("first upload must fail");
+
+    *store.fail.lock().unwrap() = None;
+    ctx.db.set_watch_scan_result(watch_id, chrono::Utc::now().timestamp() - 301, None).await.unwrap();
+    run_once_for_test(&ctx).await.unwrap();
+    for _ in 0..30 {
+        if store.keys() == ["a.txt"] {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn failed_upload_is_retried_at_the_users_interval() {
+    assert!(retried_after_outage("w-retry-nowatch", false).await, "control: without a notify watcher");
+    assert!(retried_after_outage("w-retry-watch", true).await, "with a healthy notify watcher the file was not retried");
 }
