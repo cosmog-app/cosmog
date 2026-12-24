@@ -333,3 +333,30 @@ async fn browse_children_paginates_by_offset() {
     assert_eq!(keys, vec!["p/c"]);
     assert!(subs.is_empty(), "folders should only come back on the first page");
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn scan_recovers_from_a_continuation_token_the_provider_rejects() {
+    require_minio!();
+    let store = common::make_store().await;
+    let (db, _td, acct_id) = common::tmp_db_with_account().await;
+    let bucket = common::create_test_bucket(&store, "cosmog-badtoken").await;
+    common::seed_objects(&store, &bucket, "p", 3).await;
+
+    // State an interrupted scan leaves behind, with a token the provider no longer takes.
+    db.bucket_scan_begin(&acct_id, &bucket).await.unwrap();
+    db.bucket_scan_progress(&acct_id, &bucket, Some("not-a-valid-token".into())).await.unwrap();
+
+    // Two runs, like two scheduler ticks.
+    let mut last = None;
+    for _ in 0..2 {
+        last = Some(
+            full_bucket_scan(&db, store.clone(), &acct_id, &bucket, ProgressSink::noop(), "scan".into(), CancellationToken::new()).await,
+        );
+    }
+    let token = db.bucket_index_get(&acct_id, &bucket).await.unwrap().scan_continuation;
+    common::cleanup_bucket(&store, &bucket).await;
+    let stats = last.unwrap().unwrap_or_else(|e| panic!("still failing on run 2 (saved token: {token:?}): {e}"));
+    assert_eq!(stats.upserted, 3);
+    assert_eq!(token, None);
+}

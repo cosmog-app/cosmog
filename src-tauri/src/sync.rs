@@ -169,9 +169,10 @@ pub async fn full_bucket_scan(
     // Existing scan_continuation => crashed/canceled mid-walk; resume without re-marking.
     let status = db.bucket_index_get(account_id, bucket).await?;
     let mut continuation = status.scan_continuation.clone();
-    let resuming = continuation.is_some();
+    // True only until the saved token has produced a page.
+    let mut unproven_token = continuation.is_some();
 
-    if !resuming {
+    if !unproven_token {
         db.bucket_scan_begin(account_id, bucket).await?;
         db.cache_mark_unseen(account_id, bucket, SyncScope::Bucket)
             .await?;
@@ -200,8 +201,22 @@ pub async fn full_bucket_scan(
                         continuation: continuation.clone(),
                         max_keys: Some(1000),
                     },
-                ) => p?,
+                ) => p,
             };
+            let page = match page {
+                // S3 = a code we do not map, such as InvalidArgument for an expired token. Network,
+                // auth and throttling errors have their own codes and keep the token.
+                Err(AppError::S3(e)) if unproven_token => {
+                    tracing::warn!(bucket, "scan: saved position rejected, starting over: {e}");
+                    unproven_token = false;
+                    continuation = None;
+                    db.bucket_scan_begin(account_id, bucket).await?;
+                    db.cache_mark_unseen(account_id, bucket, SyncScope::Bucket).await?;
+                    continue;
+                }
+                p => p?,
+            };
+            unproven_token = false;
 
             let batch_count = db.cache_upsert_objects_batch(account_id, bucket, &page.objects).await?;
             stats.upserted += batch_count as u64;
