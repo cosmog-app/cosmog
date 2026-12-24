@@ -112,6 +112,14 @@ impl FolderCtx for crate::state::AppState {
     }
 }
 
+/// Called before a state write as well as after: a reader in between would pair the new state
+/// with the old counts.
+fn invalidate_counts<C: FolderCtx>(ctx: &C, job_id: &str) {
+    if let Some(rt) = ctx.jobs().get(job_id) {
+        rt.invalidate_counts();
+    }
+}
+
 /// Final write of a runner: applies only while the job is still `running`, so it can never
 /// overwrite a pause or cancel that won the race.
 pub(crate) async fn set_state_if<C: FolderCtx>(
@@ -121,10 +129,9 @@ pub(crate) async fn set_state_if<C: FolderCtx>(
     pause_reason: Option<String>,
     error: Option<String>,
 ) -> AppResult<()> {
+    invalidate_counts(ctx, job_id);
     if ctx.db().fu_set_state_if(job_id, JobState::Running, state, pause_reason, error).await? {
-        if let Some(rt) = ctx.jobs().get(job_id) {
-            rt.invalidate_counts();
-        }
+        invalidate_counts(ctx, job_id);
         ctx.notify(job_id, state);
     }
     Ok(())
@@ -138,10 +145,9 @@ pub(crate) async fn set_state<C: FolderCtx>(
     pause_reason: Option<String>,
     error: Option<String>,
 ) -> AppResult<()> {
+    invalidate_counts(ctx, job_id);
     ctx.db().fu_set_state(job_id, state, pause_reason, error).await?;
-    if let Some(rt) = ctx.jobs().get(job_id) {
-        rt.invalidate_counts();
-    }
+    invalidate_counts(ctx, job_id);
     ctx.notify(job_id, state);
     Ok(())
 }

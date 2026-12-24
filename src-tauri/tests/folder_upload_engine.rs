@@ -191,3 +191,38 @@ async fn startup_drops_unapproved_jobs_and_orphan_rows() {
     let err = fu::analyze(&ctx2, &acct, "b", src.path().to_str().unwrap(), "y/", |_| {}).await.unwrap_err();
     assert_eq!(err.code(), "folder_job_exists");
 }
+
+/// A finished job must never be shown with counts from before its last files.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_completed_job_always_shows_final_counts() {
+    let mem = MemStore::new();
+    let (ctx, _db, acct) = make_ctx(mem.clone(), 3).await;
+    let src = tempfile::tempdir().unwrap();
+    for i in 0..5 {
+        write(src.path(), &format!("f{i}.txt"), b"x");
+    }
+    let mut stale = Vec::new();
+    for run in 0..60 {
+        let id = analyze_checked(&ctx, &acct, "b", src.path(), &format!("r{run}/")).await;
+        fu::approve(&ctx, &id, None, true).await.unwrap();
+        // Several pollers without a pause: the gap is microseconds wide.
+        let polls = (0..4).map(|_| {
+            let (ctx, id) = (ctx.clone(), id.clone());
+            tokio::spawn(async move {
+                loop {
+                    let j = fu::get_job(&ctx, &id).await.unwrap();
+                    if j.state == JobState::Completed {
+                        return j.counts.done;
+                    }
+                }
+            })
+        });
+        for p in polls.collect::<Vec<_>>() {
+            let done = p.await.unwrap();
+            if done != 5 {
+                stale.push((run, done));
+            }
+        }
+    }
+    assert!(stale.is_empty(), "completed jobs shown with old counts (run, done of 5): {stale:?}");
+}
