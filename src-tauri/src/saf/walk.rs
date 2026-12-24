@@ -101,6 +101,32 @@ pub fn walk_tree<D, E: From<String>>(
     Err(E::from("SAF tree walk is Android-only".into()))
 }
 
+/// Blocking: the children of one document, or just the document itself.
+#[cfg(target_os = "android")]
+pub fn list_docs(tree_uri: &str, doc_id: &str, children: bool) -> Result<Listing, String> {
+    use jni::objects::JObject;
+    use jni::JavaVM;
+
+    let ctx = ndk_context::android_context();
+    if ctx.vm().is_null() || ctx.context().is_null() {
+        return Err("android context not initialized".into());
+    }
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) }.map_err(|e| format!("JavaVM::from_raw: {e}"))?;
+    let mut env = vm.attach_current_thread().map_err(|e| format!("attach_current_thread: {e}"))?;
+    let context = unsafe { JObject::from_raw(ctx.context().cast()) };
+    env.with_local_frame(32, |env| -> Result<Listing, jni_impl::Fatal> {
+        let uri = if children { tree_uri.to_string() } else { super::uri::document_uri(tree_uri, doc_id) };
+        let (resolver, uri) = super::resolver_and_uri(env, &context, &uri).map_err(jni_impl::Fatal)?;
+        let proj = jni_impl::projection(env).map_err(jni_impl::Fatal)?;
+        if !children {
+            return jni_impl::query_rows(env, &resolver, &uri, &proj, &|| false);
+        }
+        let dc = env.find_class("android/provider/DocumentsContract")?;
+        jni_impl::list_children(env, &resolver, &dc, &uri, &proj, doc_id, &|| false).map_err(jni_impl::Fatal)
+    })
+    .map_err(|f| f.0)
+}
+
 /// The tree root still answers a query as a directory (grant held, provider present).
 #[cfg(target_os = "android")]
 pub async fn tree_readable(tree_uri: String) -> bool {

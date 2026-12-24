@@ -44,14 +44,23 @@ static PICK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn nw_pick_tree() -> Result<SafTree, String> {
     let _g = PICK_LOCK.lock().await;
-    pick_tree().await
+    pick_tree(false).await
 }
 
 /// Folder upload pick: the URI comes back normalized (the job's `source_root` form).
 pub async fn fu_pick_tree() -> Result<SafTree, String> {
+    pick_normalized(false).await
+}
+
+/// Download destination: also keeps write access.
+pub async fn pick_writable_tree() -> Result<SafTree, String> {
+    pick_normalized(true).await
+}
+
+async fn pick_normalized(write: bool) -> Result<SafTree, String> {
     let t = {
         let _g = PICK_LOCK.lock().await;
-        pick_tree().await?
+        pick_tree(write).await?
     };
     let Some(uri) = super::uri::normalize_tree_uri(&t.uri) else {
         // Unusable here, but the picker already persisted it.
@@ -65,7 +74,7 @@ pub async fn fu_pick_tree() -> Result<SafTree, String> {
 /// Kotlin poll() contract: null while pending, `"<treeUri>\n<name>"` (split on first '\n'),
 /// `"__NW_CANCELED__"`, or `"__NW_ERROR__<msg>"`.
 #[cfg(target_os = "android")]
-async fn pick_tree() -> Result<SafTree, String> {
+async fn pick_tree(write: bool) -> Result<SafTree, String> {
     tokio::task::spawn_blocking(move || -> Result<SafTree, String> {
         use jni::JavaVM;
 
@@ -93,7 +102,7 @@ async fn pick_tree() -> Result<SafTree, String> {
         {
             let cls_ref = nw_picker_class()?;
             let cls: &jni::objects::JClass = cls_ref.as_obj().into();
-            env.call_static_method(cls, "launch", "()V", &[])
+            env.call_static_method(cls, "launch", "(Z)V", &[jni::objects::JValue::Bool(write.into())])
                 .map_err(|e| jni_err(&mut env, "NwTreePicker.launch", e))?;
         }
 
@@ -140,6 +149,6 @@ async fn pick_tree() -> Result<SafTree, String> {
 }
 
 #[cfg(not(target_os = "android"))]
-async fn pick_tree() -> Result<SafTree, String> {
+async fn pick_tree(_write: bool) -> Result<SafTree, String> {
     Err("tree pick is Android-only".into())
 }

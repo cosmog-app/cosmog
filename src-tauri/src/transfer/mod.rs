@@ -4,6 +4,7 @@
 pub mod encrypt;
 pub mod local_source;
 pub mod manager;
+pub mod saf_dest;
 mod semaphore;
 mod sink;
 pub mod source_guard;

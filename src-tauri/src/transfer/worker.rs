@@ -7,6 +7,7 @@ use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::store::{GetOptions, ObjectStore, PutOptions};
 
+use super::saf_dest::SafDest;
 use super::sink::PartsJournal;
 use super::{ResumeState, SourceStat, TransferCtx};
 
@@ -112,9 +113,47 @@ fn sibling(dest: &Path, suffix: &str) -> PathBuf {
     dest.with_file_name(name)
 }
 
-/// Writes to `<dest>.cosmog-part`, renamed only on success: resume only continues bytes Cosmog wrote and `dest` is never clobbered early.
+pub(super) struct DownloadTo<'a> {
+    /// A path, or a `SafDest`.
+    pub dest: &'a Path,
+    pub stage_dir: Option<&'a Path>,
+}
+
+/// A SAF target cannot be written in place (no resume, no parallel parts), so the file is
+/// completed and decrypted in the app's cache first.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_download(
+    store: &Arc<dyn ObjectStore>,
+    ctx: &TransferCtx,
+    db: &Db,
+    account_id: &str,
+    bucket: &str,
+    key: &str,
+    to: DownloadTo<'_>,
+    opts: &GetOptions,
+    resume_part: bool,
+) -> AppResult<()> {
+    let Some(saf) = SafDest::parse(to.dest) else {
+        return download_to_path(store, ctx, db, account_id, bucket, key, to.dest, opts, resume_part).await;
+    };
+    let stage = to.stage_dir.ok_or_else(|| AppError::Internal("no stage dir for a SAF download".into()))?.join(&ctx.transfer_id);
+    tokio::fs::create_dir_all(&stage).await?;
+    let file = stage.join("data");
+    let result = async {
+        download_to_path(store, ctx, db, account_id, bucket, key, &file, opts, false).await?;
+        if ctx.cancel.is_cancelled() {
+            return Err(AppError::Canceled(format!("transfer {} canceled", ctx.transfer_id)));
+        }
+        saf.save(file.clone()).await
+    }
+    .await;
+    let _ = tokio::fs::remove_dir_all(&stage).await;
+    result
+}
+
+/// Writes to `<dest>.cosmog-part`, renamed only on success: resume only continues bytes Cosmog wrote and `dest` is never clobbered early.
+#[allow(clippy::too_many_arguments)]
+async fn download_to_path(
     store: &Arc<dyn ObjectStore>,
     ctx: &TransferCtx,
     db: &Db,

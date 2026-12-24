@@ -39,6 +39,14 @@ pub async fn local_path_kinds(paths: Vec<String>) -> AppResult<Vec<LocalPathKind
     Ok(out)
 }
 
+pub(super) fn pick_err(e: String) -> AppError {
+    if e == "canceled" {
+        AppError::Canceled("tree pick canceled".into())
+    } else {
+        AppError::Internal(e)
+    }
+}
+
 /// Android SAF tree pick for folder upload: `{ uri, display_name }`, uri normalized (pass it
 /// as `local_root`). Dismiss rejects with `canceled`; desktop always errors.
 #[tracing::instrument(skip_all, err)]
@@ -46,13 +54,7 @@ pub async fn local_path_kinds(paths: Vec<String>) -> AppResult<Vec<LocalPathKind
 pub async fn fu_pick_tree() -> AppResult<crate::saf::SafTree> {
     // Blocks grant releases from the moment the picker opens until the tree is pending.
     let _active = crate::saf::PickActive::new();
-    let t = crate::saf::fu_pick_tree().await.map_err(|e| {
-        if e == "canceled" {
-            AppError::Canceled("tree pick canceled".into())
-        } else {
-            AppError::Internal(e)
-        }
-    })?;
+    let t = crate::saf::fu_pick_tree().await.map_err(pick_err)?;
     // Protects the fresh grant from a release until analyze creates the job.
     fu::pick_started(&t.uri);
     Ok(t)

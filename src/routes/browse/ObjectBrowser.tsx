@@ -19,7 +19,7 @@ import { toast, errMsg } from "../../state/toast";
 import { confirmDialog } from "../../state/confirm";
 import { confirmDestructive, isShownKey, showHiddenFiles } from "../../state/settings";
 import { getPref, setPref } from "../../state/prefs";
-import type { CachedObjectMeta } from "../../types";
+import type { BulkDownloadSource, CachedObjectMeta } from "../../types";
 import { DownloadModal, UploadModal, NewFolderModal, RenameModal } from "./modals";
 import { NewFileModal } from "./NewFileModal";
 import { extOf } from "../../utils/fmt";
@@ -30,12 +30,13 @@ import { ColumnPane } from "./ColumnPane";
 import { Toolbar } from "./Toolbar";
 import { IndexBar } from "./IndexBar";
 import { BulkBar } from "./BulkBar";
+import { BulkDownloadModal } from "./download/BulkDownloadModal";
 import { SearchResultsPane } from "./SearchResultsPane";
 import { ContextMenu, type CtxMenu } from "./ContextMenu";
 import { ListView } from "./ListView";
 import Spinner from "../../utils/Spinner";
 import { t, tp } from "../../i18n";
-import { folderUploadPlatform, isDesktopShell } from "../../utils/platform";
+import { folderUploadPlatform, isDesktopShell, isTauri } from "../../utils/platform";
 import { FolderUploadModal } from "./folderUpload/FolderUploadModal";
 import { pickFolder } from "./folderUpload/pickFolder";
 import { resumeRepicked } from "../transfers/repickSource";
@@ -259,6 +260,7 @@ export function ObjectBrowser(props: {
   const [showNewFile, setShowNewFile] = createSignal<string | null>(null);
   const [editNewKey, setEditNewKey] = createSignal<string | null>(null);
   const [downloadTarget, setDownloadTarget] = createSignal<CachedObjectMeta | null>(null);
+  const [bulkDownload, setBulkDownload] = createSignal<BulkDownloadSource | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<CachedObjectMeta | null>(null);
   const [versionTarget, setVersionTarget] = createSignal<CachedObjectMeta | null>(null);
   const [previewTarget, setPreviewTarget] = createSignal<CachedObjectMeta | null>(null);
@@ -290,6 +292,7 @@ export function ObjectBrowser(props: {
     if (previewTarget()) { setPreviewTarget(null); return true; }
     if (renameTarget()) { setRenameTarget(null); return true; }
     if (downloadTarget()) { setDownloadTarget(null); return true; }
+    if (bulkDownload()) { setBulkDownload(null); return true; }
     if (showNewFolder() !== null) { setShowNewFolder(null); return true; }
     if (showNewFile() !== null) { setShowNewFile(null); return true; }
     if (showUpload() !== false) { setShowUpload(false); setPendingDrop([]); return true; }
@@ -643,6 +646,7 @@ export function ObjectBrowser(props: {
         <BulkBar
           count={selected().size}
           onClear={() => setSelected(new Set<string>())}
+          onDownload={isTauri ? () => setBulkDownload({ kind: "files", keys: [...selected()] }) : undefined}
           onDelete={handleBulkDelete}
         />
       </Show>
@@ -781,6 +785,7 @@ export function ObjectBrowser(props: {
             onNewFile={(prefix) => setShowNewFile(prefix)}
             onUploadHere={(sub) => setShowUpload(sub)}
             onUploadFolderHere={uploadFolder}
+            onDownloadFolder={isTauri ? (sub) => setBulkDownload({ kind: "folder", prefix: sub }) : undefined}
             onDeleteFolder={handleDeleteFolder}
             onPreview={(obj) => setPreviewTarget(obj)}
             onDownload={(obj) => setDownloadTarget(obj)}
@@ -796,6 +801,13 @@ export function ObjectBrowser(props: {
       <Show when={downloadTarget()}>
         {(obj) => <DownloadModal obj={obj()} defaultDir={props.defaultDownloadDir}
                                   onClose={() => setDownloadTarget(null)} />}
+      </Show>
+
+      <Show when={bulkDownload()} keyed>
+        {(source) => <BulkDownloadModal accountId={props.accountId} bucket={props.bucket} source={source}
+                                        defaultDir={props.defaultDownloadDir}
+                                        onStarted={() => { if (source.kind === "files") setSelected(new Set<string>()); }}
+                                        onClose={() => setBulkDownload(null)} />}
       </Show>
 
       <Show when={showUpload() !== false}>

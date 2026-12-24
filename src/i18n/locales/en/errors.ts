@@ -70,7 +70,7 @@ export default {
   "errors.archived.title": "Object is archived",
   "errors.archived.desc": "It is in a cold storage class. Restore it first, then try again.",
   "errors.folder_too_many_files.title": "Folder is too large",
-  "errors.folder_too_many_files.desc": "It has more than 500,000 files and folders. Upload its subfolders separately.",
+  "errors.folder_too_many_files.desc": "It has more than 500,000 files and folders. Handle its subfolders separately.",
   "errors.plugin_permissions_changed.title": "Plugin wants new permissions",
   "errors.plugin_permissions_changed.desc": "This update asks for more access than the installed version. Review it on the plugin's page and update by hand.",
   "errors.folder_source_unavailable.title": "Folder not available",

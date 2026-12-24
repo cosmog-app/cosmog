@@ -1,0 +1,6 @@
+/* Folder and multi-file download dialog; shares the .fu- cards and choices. */
+.modal.bulk-dl-modal { max-width: 560px; width: 94vw; max-height: 90vh; overflow-y: auto; }
+.bulk-dl-body { display: flex; flex-direction: column; gap: 10px; }
+.bulk-dl-body .modal-label { margin-bottom: 0; }
+.bulk-dl-body summary { cursor: pointer; }
+.bulk-dl-skipped { display: flex; flex-direction: column; gap: 3px; max-height: 180px; overflow-y: auto; margin-top: 6px; }

@@ -12,6 +12,7 @@ import nightwatcher from "./nightwatcher.ts";
 import mcp from "./mcp.ts";
 import folderupload from "./folderupload.ts";
 import plugins from "./plugins.ts";
+import bulkdownload from "./bulkdownload.ts";
 
 export default {
   ...common,
@@ -28,4 +29,5 @@ export default {
   ...mcp,
   ...folderupload,
   ...plugins,
+  ...bulkdownload,
 };

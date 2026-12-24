@@ -11,9 +11,10 @@ export interface PickedFolder { root: string; name: string }
 // Android hides some roots from the picker; explain once per session after a dismiss.
 let hintShown = false;
 
-async function pickTree(): Promise<PickedFolder | null> {
+/** Android folder picker; null when dismissed. */
+export async function pickTree(pick: () => Promise<{ uri: string; display_name: string }>): Promise<PickedFolder | null> {
   try {
-    const { uri, display_name } = await folderUploadPickTree();
+    const { uri, display_name } = await pick();
     return { root: uri, name: display_name || sourceDisplayName(uri) };
   } catch (e) {
     if (errCode(e) !== "canceled") throw e;
@@ -27,7 +28,7 @@ async function pickTree(): Promise<PickedFolder | null> {
 
 /** Native folder picker (SAF tree on Android); null when dismissed. */
 export async function pickFolder(): Promise<PickedFolder | null> {
-  if (isAndroid) return pickTree();
+  if (isAndroid) return pickTree(folderUploadPickTree);
   const sel = await openDialog({ directory: true, multiple: false, title: t("folderUpload.entry.pickTitle") });
   return typeof sel === "string" && sel ? { root: sel, name: sourceDisplayName(sel) } : null;
 }

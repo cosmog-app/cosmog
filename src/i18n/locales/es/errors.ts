@@ -70,7 +70,7 @@ export default {
   "errors.archived.title": "Objeto archivado",
   "errors.archived.desc": "Está en una clase de almacenamiento en frío. Restáuralo primero e inténtalo de nuevo.",
   "errors.folder_too_many_files.title": "Carpeta demasiado grande",
-  "errors.folder_too_many_files.desc": "Tiene más de 500.000 archivos y carpetas. Sube sus subcarpetas por separado.",
+  "errors.folder_too_many_files.desc": "Tiene más de 500.000 archivos y carpetas. Procesa sus subcarpetas por separado.",
   "errors.plugin_permissions_changed.title": "El plugin pide permisos nuevos",
   "errors.plugin_permissions_changed.desc": "Esta actualización pide más acceso que la versión instalada. Revísala en la página del plugin y actualiza a mano.",
   "errors.folder_source_unavailable.title": "Carpeta no disponible",

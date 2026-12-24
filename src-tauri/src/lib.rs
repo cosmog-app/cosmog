@@ -6,6 +6,7 @@
 #[cfg(not(target_os = "android"))]
 pub mod app_lifecycle;
 pub mod bulk;
+pub mod bulk_download;
 pub mod commands;
 pub mod crypto;
 pub mod db;
@@ -313,6 +314,14 @@ pub fn run() {
                     tracing::warn!("reap_orphan_transfers_by_origin failed: {e}");
                 }
                 // Initial concurrency; settings changes resize it live via set_concurrency.
+                #[cfg(target_os = "android")]
+                if let Err(e) = db.reap_orphan_transfers_by_origin("bulk").await {
+                    tracing::warn!("reap_orphan_transfers_by_origin failed: {e}");
+                }
+                // Downloads a killed app never finished; before anything new can use it.
+                if let Some(parent) = db_path.parent() {
+                    let _ = tokio::fs::remove_dir_all(parent.join(crate::state::STAGE_DIR)).await;
+                }
                 let settings = db.settings_load().await.unwrap_or_default();
                 // Apply proxy / custom-CA env BEFORE any SDK client is built.
                 crate::db::settings::apply_network_env(&settings);
@@ -463,8 +472,11 @@ pub fn run() {
             commands::settings::reset_settings,
 
             commands::bulk::delete_folder_cmd,
-            commands::bulk::download_directory_cmd,
             commands::bulk::cancel_bulk_op,
+            commands::bulk_download::bulk_download_pick_tree,
+            commands::bulk_download::bulk_download_plan,
+            commands::bulk_download::bulk_download_check,
+            commands::bulk_download::bulk_download_start,
 
             commands::capabilities::probe_account_capabilities,
             commands::capabilities::probe_bucket_capabilities,

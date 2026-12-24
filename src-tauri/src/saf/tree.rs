@@ -64,7 +64,8 @@ pub async fn release_tree_permission(tree_uri: String) -> Result<(), String> {
         use jni::objects::{JObject, JValue};
         use jni::JavaVM;
 
-        const FLAG_GRANT_READ_URI_PERMISSION: i32 = 1;
+        // Read, and write where a download picked it.
+        const FLAG_GRANT_READ_WRITE: i32 = 1 | 2;
 
         let ctx = ndk_context::android_context();
         if ctx.vm().is_null() || ctx.context().is_null() {
@@ -118,7 +119,7 @@ pub async fn release_tree_permission(tree_uri: String) -> Result<(), String> {
                 resolver,
                 "releasePersistableUriPermission",
                 "(Landroid/net/Uri;I)V",
-                &[JValue::Object(uri), JValue::Int(FLAG_GRANT_READ_URI_PERMISSION)],
+                &[JValue::Object(uri), JValue::Int(FLAG_GRANT_READ_WRITE)],
             )
             .map_err(|e| Fatal(jni_err(env, "releasePersistableUriPermission", e)))?;
             Ok(())

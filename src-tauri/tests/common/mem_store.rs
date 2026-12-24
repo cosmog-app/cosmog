@@ -50,6 +50,13 @@ pub struct MemStore {
     pub parts_sent: Mutex<Vec<(String, i32)>>,
     pub heads: AtomicU64,
     pub aborted: Mutex<Vec<String>>,
+    /// Keys GET was tried for, in order.
+    pub gets: Mutex<Vec<String>>,
+    /// GETs running now, and the most that ever ran at once.
+    pub gets_open: AtomicU64,
+    pub gets_peak: AtomicU64,
+    /// Keys whose GET says the object is archived.
+    pub get_archived: Mutex<Vec<String>>,
     next: AtomicU64,
 }
 
@@ -319,7 +326,29 @@ impl ObjectStore for MemStore {
     async fn put_object_bytes(&self, _: &str, key: &str, _: &str, data: Vec<u8>, m: HashMap<String, String>) -> AppResult<()> {
         self.commit(key, data, m, false).map(|_| ())
     }
-    async fn get_object(&self, _: &str, _: &str, _: PathBuf, _: GetOptions, _: TransferCtx) -> AppResult<DownloadResult> { unsupported() }
+    async fn get_object(&self, _: &str, key: &str, dest: PathBuf, _: GetOptions, ctx: TransferCtx) -> AppResult<DownloadResult> {
+        let n = self.gets_open.fetch_add(1, Ordering::SeqCst) + 1;
+        self.gets_peak.fetch_max(n, Ordering::SeqCst);
+        let delay = *self.delay.lock().unwrap();
+        let canceled = tokio::select! {
+            _ = ctx.cancel.cancelled() => true,
+            _ = tokio::time::sleep(delay) => false,
+        };
+        self.gets_open.fetch_sub(1, Ordering::SeqCst);
+        if canceled {
+            return Err(AppError::Canceled("mem".into()));
+        }
+        self.gets.lock().unwrap().push(key.into());
+        if self.get_archived.lock().unwrap().iter().any(|k| k == key) {
+            return Err(AppError::Archived(key.into()));
+        }
+        self.check()?;
+        let data = self.objects.lock().unwrap().get(key).cloned().ok_or_else(|| AppError::ObjectNotFound(key.into()))?;
+        tokio::fs::write(&dest, &data).await?;
+        let bytes = data.len() as u64;
+        ctx.progress.emit(TransferEvent::Progress { transfer_id: ctx.transfer_id.clone(), bytes_done: bytes, bytes_total: Some(bytes) });
+        Ok(DownloadResult { bytes, user_metadata: HashMap::new() })
+    }
     async fn abort_multipart_upload(&self, _: &str, _: &str, upload_id: &str) -> AppResult<()> {
         if let Some(c) = *self.abort_fail.lock().unwrap() {
             return Err(err(c));

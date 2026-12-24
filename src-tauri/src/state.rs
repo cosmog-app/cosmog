@@ -37,6 +37,8 @@ pub struct AppState {
     /// Bulk-op cancel tokens keyed by caller-chosen opaque id; kept separate
     /// from `scan_cancels` so one cancel can't kill the other op type.
     bulk_cancels: Arc<DashMap<String, CancellationToken>>,
+    /// The download waiting for the user's ok, by op id. One dialog, so one plan.
+    download_plan: Arc<std::sync::Mutex<Option<(String, Arc<crate::bulk_download::plan::Plan>)>>>,
     /// In-flight prefix syncs; guards against overlapping mark/sweep cycles
     /// (FE polling would otherwise corrupt the cache).
     prefix_syncs: Arc<DashSet<(String, String, String)>>,
@@ -54,9 +56,15 @@ pub struct AppState {
     nw_scan_inflight: Arc<DashSet<String>>,
 }
 
+/// Beside the DB; emptied at startup.
+pub const STAGE_DIR: &str = "dl_stage";
+
 impl AppState {
     pub fn new(db: Db, concurrency: usize, log_dir: PathBuf, db_path: PathBuf, app: tauri::AppHandle) -> Self {
-        let transfers = TransferManager::new(db.clone(), concurrency);
+        let mut transfers = TransferManager::new(db.clone(), concurrency);
+        if let Some(parent) = db_path.parent() {
+            transfers = transfers.with_stage_dir(parent.join(STAGE_DIR));
+        }
         Self {
             db,
             transfers,
@@ -67,6 +75,7 @@ impl AppState {
             clients: Arc::new(DashMap::new()),
             scan_cancels: Arc::new(DashMap::new()),
             bulk_cancels: Arc::new(DashMap::new()),
+            download_plan: Arc::new(std::sync::Mutex::new(None)),
             prefix_syncs: Arc::new(DashSet::new()),
             prefix_sync_errors: Arc::new(DashMap::new()),
             settings_cache: Arc::new(RwLock::new(None)),
@@ -125,6 +134,18 @@ impl AppState {
 
     pub fn unregister_bulk(&self, op_id: &str) {
         self.bulk_cancels.remove(op_id);
+    }
+
+    pub fn set_download_plan(&self, op_id: String, plan: Arc<crate::bulk_download::plan::Plan>) {
+        *self.download_plan.lock().unwrap() = Some((op_id, plan));
+    }
+
+    pub fn download_plan(&self, op_id: &str) -> Option<Arc<crate::bulk_download::plan::Plan>> {
+        self.download_plan.lock().unwrap().as_ref().filter(|(id, _)| id == op_id).map(|(_, p)| p.clone())
+    }
+
+    pub fn clear_download_plan(&self, op_id: &str) {
+        self.download_plan.lock().unwrap().take_if(|(id, _)| id == op_id);
     }
 
     pub fn cancel_bulk(&self, op_id: &str) {

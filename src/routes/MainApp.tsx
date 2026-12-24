@@ -36,6 +36,7 @@ import {
 } from "../utils/notify";
 import { errMsg } from "../utils/errors";
 import { cancelTransfer } from "../api/transfers";
+import { activeDownloadOps } from "../state/downloadOps";
 import { finalizeSafDownload, takeSafFinalize, discardSafDownload } from "./browse/helpers";
 import { invoke } from "@tauri-apps/api/core";
 import { Sidebar } from "./mainapp/Sidebar";
@@ -143,13 +144,16 @@ export default function MainApp() {
   async function refreshCount() {
     try {
       const list = await listTransfers();
-      const active = list.filter((x) => x.status === "active" || x.status === "pending").length;
+      // Files of a bulk download show as one item (state/downloadOps), not one by one.
+      const unfinished = list.filter((x) => x.status === "active" || x.status === "pending");
+      const running = unfinished.filter((x) => x.origin !== "bulk");
+      const active = running.length;
       setActiveCount(active);
       // Publish the live list so the sticky ActiveTransfersBar (and anything
       // else that wants live progress) doesn't have to spin up a second poll.
-      setActiveTransfers(list.filter((x) => x.status === "active" || x.status === "pending"));
+      setActiveTransfers(running);
       if (firstLoad) {
-        syncService(active);
+        syncService(unfinished.length);
         for (const x of list) {
           if (x.status === "done" || x.status === "failed" || x.status === "canceled") notifiedEnd.add(x.id);
           if (x.status === "active" || x.status === "pending") notifiedStart.add(x.id);
@@ -182,6 +186,7 @@ export default function MainApp() {
         // Night watcher is a silent background sync: skip start/progress/done
         // notifications, surface only failures.
         if (x.origin === "nightwatch" && x.status !== "failed") continue;
+        if (x.origin === "bulk") continue;
         // Title carries verb + filename; body pins account + bucket so parallel transfers are
         // distinguishable in the tray. summary = collapsed header, largeBody = expanded story.
         const body = `${acct} · ${x.bucket}`;
@@ -259,7 +264,7 @@ export default function MainApp() {
           // retried download still lands at the picked location. Deleted on cancel/clear instead.
         }
       }
-      syncService(active);
+      syncService(unfinished.length);
     } catch { }
   }
   // Fast poll only while transfers are in flight (live speed/ETA).
@@ -282,8 +287,8 @@ export default function MainApp() {
   // The browser needs to know which files a plugin opens before the Plugins view is visited.
   void refreshPlugins();
   startPluginAutoUpdate();
-  // A folder job counts as one active item.
-  const sidebarCount = () => activeCount() + movingFolderJobs().length;
+  // A folder job or bulk download counts as one active item.
+  const sidebarCount = () => activeCount() + movingFolderJobs().length + activeDownloadOps().length;
 
   // Prompt for notification permission on first launch rather than mid-transfer.
   if (IS_MOBILE_OS) ensureNotificationPermission();

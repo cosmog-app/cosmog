@@ -14,9 +14,10 @@ use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::store::{GetOptions, ObjectStore, PutOptions};
 
+use super::saf_dest::SafDest;
 use super::semaphore::ResizableSemaphore;
 use super::sink::composite_sink;
-use super::worker::{run_download, run_upload};
+use super::worker::{run_download, run_upload, DownloadTo};
 use super::{CompletedPart, ProgressSink, ResumeState, TransferCtx, TransferEvent};
 
 #[derive(Clone)]
@@ -27,6 +28,7 @@ pub struct TransferManager {
     enqueued: Arc<std::sync::atomic::AtomicU64>,
     /// Ids canceled by `suspend`: the worker keeps the multipart upload and ends `paused`.
     suspended: Arc<dashmap::DashSet<String>>,
+    stage_dir: Option<PathBuf>,
 }
 
 enum WorkerJob {
@@ -63,7 +65,14 @@ impl TransferManager {
             sem: Arc::new(ResizableSemaphore::new(concurrency)),
             enqueued: Arc::new(std::sync::atomic::AtomicU64::new(0)),
             suspended: Arc::new(dashmap::DashSet::new()),
+            stage_dir: None,
         }
+    }
+
+    /// Where downloads into a SAF tree wait until complete.
+    pub fn with_stage_dir(mut self, dir: PathBuf) -> Self {
+        self.stage_dir = Some(dir);
+        self
     }
 
     /// Applies to the next acquisition; in-flight transfers are not interrupted.
@@ -117,6 +126,7 @@ impl TransferManager {
             .await
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub async fn enqueue_download(
         &self,
         store: Arc<dyn ObjectStore>,
@@ -127,22 +137,24 @@ impl TransferManager {
         opts: GetOptions,
         external_sink: ProgressSink,
     ) -> AppResult<String> {
-        self.enqueue(
-            store,
-            account_id,
-            WorkerJob::Download {
-                bucket,
-                key,
-                local_path,
-                opts,
-                resume_part: false,
-            },
-            external_sink,
-            None,
-            TransferOrigin::User,
-            None,
-        )
-        .await
+        let job = WorkerJob::Download { bucket, key, local_path, opts, resume_part: false };
+        self.enqueue(store, account_id, job, external_sink, None, TransferOrigin::User, None).await
+    }
+
+    /// One file of a folder or multi-file download.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_bulk_download(
+        &self,
+        store: Arc<dyn ObjectStore>,
+        account_id: String,
+        bucket: String,
+        key: String,
+        local_path: PathBuf,
+        opts: GetOptions,
+        external_sink: ProgressSink,
+    ) -> AppResult<String> {
+        let job = WorkerJob::Download { bucket, key, local_path, opts, resume_part: false };
+        self.enqueue(store, account_id, job, external_sink, None, TransferOrigin::Bulk, None).await
     }
 
     /// Idempotent: `Ok(())` if the transfer is already terminal.
@@ -286,8 +298,13 @@ impl TransferManager {
                     opts.range_start = None;
                 }
                 // Defense-in-depth against tampered DB rows.
-                let local_path = crate::validate::validate_download_dest(&row.local_path).await
-                    .map_err(|e| AppError::InvalidInput(format!("retry: invalid local_path: {e}")))?;
+                let saved = PathBuf::from(&row.local_path);
+                let local_path = if SafDest::parse(&saved).is_some() {
+                    saved
+                } else {
+                    crate::validate::validate_download_dest(&row.local_path).await
+                        .map_err(|e| AppError::InvalidInput(format!("retry: invalid local_path: {e}")))?
+                };
                 WorkerJob::Download {
                     bucket: row.bucket.clone(),
                     key: row.key.clone(),
@@ -416,6 +433,7 @@ impl TransferManager {
         let suspended = self.suspended.clone();
         let sem = self.sem.clone();
         let id_for_task = id.clone();
+        let stage_dir = self.stage_dir.clone();
         let owned_by_job = job_id_for_task;
         let store_for_task = store.clone();
         let bucket_for_cache = bucket_for_row;
@@ -465,6 +483,7 @@ impl TransferManager {
                             .await
                         }
                         WorkerJob::Download { bucket, key, local_path, opts, resume_part } => {
+                            let to = DownloadTo { dest: &local_path, stage_dir: stage_dir.as_deref() };
                             run_download(
                                 &store_job,
                                 &ctx_job,
@@ -472,7 +491,7 @@ impl TransferManager {
                                 &account_id_job,
                                 &bucket,
                                 &key,
-                                &local_path,
+                                to,
                                 &opts,
                                 resume_part,
                             )

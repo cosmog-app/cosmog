@@ -27,6 +27,7 @@
 - 🗂️ **Browse** buckets and folders with fast column navigation
 - 📤 **Upload and download** with a background queue, progress tracking, and retry
 - 📁 **Upload whole folders** with a pre-upload summary, overwrite check, and resume after restart (desktop only)
+- 📥 **Download whole folders** or selected files, with a summary to accept first, skip or overwrite, and cancel
 - 🗑️ **Delete** files or whole folders in one go, with progress and cancel, running in the background
 - 👁️ **Preview** images, audio, PDFs, spreadsheets, JSON, XML, text, and code without downloading
 - ✏️ **Create and edit** text based files (md, json, txt, and more, with a mime type of your choice), spreadsheets, and images (crop, rotate, flip) directly in the app

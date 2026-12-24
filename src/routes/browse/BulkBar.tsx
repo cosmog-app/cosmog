@@ -1,8 +1,10 @@
+import { Show } from "solid-js";
 import { t, tp } from "../../i18n";
 
 export function BulkBar(props: {
   count: number;
   onClear: () => void;
+  onDownload?: () => void;
   onDelete: () => void;
 }) {
   return (
@@ -10,6 +12,9 @@ export function BulkBar(props: {
       <span class="bulk-count">{tp("browse.bulk.selected", props.count)}</span>
       <button class="btn-ghost" onClick={props.onClear}>{t("browse.bulk.clear")}</button>
       <div class="bulk-actions">
+        <Show when={props.onDownload}>
+          <button class="btn-ghost" onClick={() => props.onDownload?.()}>{t("common.download")}</button>
+        </Show>
         <button class="btn-ghost btn-danger-text" onClick={props.onDelete}>{t("common.delete")}</button>
       </div>
     </div>

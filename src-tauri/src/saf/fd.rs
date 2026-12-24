@@ -66,7 +66,7 @@ pub fn open_saf_fd(_doc_uri: &str) -> std::io::Result<std::fs::File> {
 }
 
 #[cfg(target_os = "android")]
-struct IoFatal(std::io::Error);
+pub(super) struct IoFatal(pub(super) std::io::Error);
 
 #[cfg(target_os = "android")]
 impl From<jni::errors::Error> for IoFatal {
@@ -77,9 +77,10 @@ impl From<jni::errors::Error> for IoFatal {
 
 /// Maps the pending Java exception to an io kind, then clears it.
 #[cfg(target_os = "android")]
-fn io_err(env: &mut jni::JNIEnv, what: &str, e: jni::errors::Error) -> std::io::Error {
+pub(super) fn io_err(env: &mut jni::JNIEnv, what: &str, e: jni::errors::Error) -> std::io::Error {
     use std::io::ErrorKind;
     let mut kind = ErrorKind::Other;
+    let mut text = None;
     if env.exception_check().unwrap_or(false) {
         let ex = env.exception_occurred();
         let _ = env.exception_clear();
@@ -94,7 +95,8 @@ fn io_err(env: &mut jni::JNIEnv, what: &str, e: jni::errors::Error) -> std::io::
             if env.exception_check().unwrap_or(false) {
                 let _ = env.exception_clear();
             }
+            text = super::exception_text(env, &ex);
         }
     }
-    std::io::Error::new(kind, format!("{what}: {e}"))
+    std::io::Error::new(kind, format!("{what}: {}", text.unwrap_or_else(|| e.to_string())))
 }

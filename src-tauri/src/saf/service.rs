@@ -1,11 +1,12 @@
 #[cfg(target_os = "android")]
 use super::{jni_err, NIGHTWATCH_SERVICE_CLASS, TRANSFER_SERVICE_CLASS};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-/// TransferService holders: the UI (per-file transfers) and running folder jobs. Either keeps it on.
+/// TransferService holders: the UI (per-file transfers), folder uploads and bulk downloads. Any keeps it on.
 static UI_HOLD: AtomicBool = AtomicBool::new(false);
 static FOLDER_HOLD: AtomicBool = AtomicBool::new(false);
+static BULK_HOLDS: AtomicUsize = AtomicUsize::new(0);
 static APPLY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// UI side (`set_transfer_service` command): a `false` never stops a running folder job's hold.
@@ -18,7 +19,34 @@ pub fn set_folder_service_hold(active: bool) {
     FOLDER_HOLD.store(active, Ordering::SeqCst);
 }
 
-/// Applies the current OR of both holders.
+/// Held while a bulk download runs, so it goes on in the background without help from the UI.
+pub struct BulkServiceHold(());
+
+impl BulkServiceHold {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        BULK_HOLDS.fetch_add(1, Ordering::SeqCst);
+        apply_in_background();
+        Self(())
+    }
+}
+
+impl Drop for BulkServiceHold {
+    fn drop(&mut self) {
+        BULK_HOLDS.fetch_sub(1, Ordering::SeqCst);
+        apply_in_background();
+    }
+}
+
+fn apply_in_background() {
+    std::thread::spawn(|| {
+        if let Err(e) = apply_transfer_service_holds() {
+            tracing::warn!("transfer service: {e}");
+        }
+    });
+}
+
+/// Applies the current OR of all holders.
 pub fn apply_transfer_service_holds() -> Result<(), String> {
     let _g = APPLY.lock().unwrap_or_else(|p| p.into_inner());
     apply_transfer_service(wanted())
@@ -32,7 +60,7 @@ fn hold(flag: &AtomicBool, active: bool) -> Result<(), String> {
 }
 
 fn wanted() -> bool {
-    UI_HOLD.load(Ordering::SeqCst) || FOLDER_HOLD.load(Ordering::SeqCst)
+    UI_HOLD.load(Ordering::SeqCst) || FOLDER_HOLD.load(Ordering::SeqCst) || BULK_HOLDS.load(Ordering::SeqCst) > 0
 }
 
 /// Foreground service so Doze/cached-process reaps don't kill in-flight transfers (they would restart from 0).
@@ -297,7 +325,11 @@ mod tests {
         set_transfer_service(true).unwrap();
         set_folder_service_hold(false);
         assert!(wanted(), "UI transfers still hold it");
+        let (a, b) = (BulkServiceHold::new(), BulkServiceHold::new());
         set_transfer_service(false).unwrap();
+        drop(a);
+        assert!(wanted(), "a second bulk download still runs");
+        drop(b);
         assert!(!wanted());
     }
 }

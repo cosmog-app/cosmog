@@ -1,5 +1,6 @@
 //! JNI: a Java exception stays PENDING after Err and further JNI calls abort, so every fallible call clears it via `jni_err`.
 
+pub mod docs;
 mod fd;
 mod picker;
 mod read;
@@ -10,13 +11,13 @@ pub mod walk;
 mod write;
 
 pub use fd::open_saf_fd;
-pub use picker::{fu_pick_tree, nw_pick_tree, pick_in_progress, PickActive, SafTree};
+pub use picker::{fu_pick_tree, nw_pick_tree, pick_writable_tree, pick_in_progress, PickActive, SafTree};
 pub use read::{hash_saf_document, read_saf_bytes, stage_saf_upload, SafStagedUpload};
 #[cfg(target_os = "android")]
 pub use service::nw_wakelock_idle;
 pub use service::{
     nw_can_schedule_exact_alarms, nw_request_exact_alarms, nw_wakelock_heartbeat,
-    apply_transfer_service_holds, set_folder_service_hold, set_nightwatch_boot_flag, set_nightwatch_service, set_transfer_service,
+    apply_transfer_service_holds, BulkServiceHold, set_folder_service_hold, set_nightwatch_boot_flag, set_nightwatch_service, set_transfer_service,
 };
 pub use tree::{collect_tree_files, persisted_tree_uris, release_tree_permission, SafEntry};
 pub use write::{delete_saf_document, finalize_saf_download, write_saf_bytes};
@@ -55,11 +56,35 @@ fn resolver_and_uri<'a>(
 
 #[cfg(target_os = "android")]
 fn jni_err(env: &mut jni::JNIEnv, what: &str, e: jni::errors::Error) -> String {
+    if !env.exception_check().unwrap_or(false) {
+        return format!("{what}: {e}");
+    }
+    let _ = env.exception_describe();
+    let ex = env.exception_occurred();
+    let _ = env.exception_clear();
+    match ex.ok().and_then(|ex| exception_text(env, &ex)) {
+        Some(text) => format!("{what}: {text}"),
+        None => format!("{what}: {e}"),
+    }
+}
+
+/// The exception's own message ("No space left on device"); jni only says that one was thrown.
+/// None pending before or after.
+#[cfg(target_os = "android")]
+fn exception_text(env: &mut jni::JNIEnv, ex: &jni::objects::JThrowable) -> Option<String> {
+    let s = env.call_method(ex, "toString", "()Ljava/lang/String;", &[]).and_then(|v| v.l());
     if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_describe();
         let _ = env.exception_clear();
     }
-    format!("{what}: {e}")
+    let s = s.ok().filter(|s| !s.is_null())?;
+    jstring_text(env, s)
+}
+
+#[cfg(target_os = "android")]
+fn jstring_text(env: &mut jni::JNIEnv, s: jni::objects::JObject) -> Option<String> {
+    let s = jni::objects::JString::from(s);
+    let text = env.get_string(&s).ok().map(String::from);
+    text
 }
 
 /// Takes `s` by value so the borrowed `JavaStr` never outlives it (inline form trips NLL).

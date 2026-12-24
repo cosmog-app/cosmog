@@ -32,7 +32,8 @@ impl Direction {
 }
 
 /// Who started a transfer. `NightWatch` = silent background sync; the UI
-/// suppresses its notifications (only failures surface).
+/// suppresses its notifications (only failures surface). `Bulk` = one file of a folder or
+/// multi-file download, which is announced as a whole.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum TransferOrigin {
@@ -40,6 +41,7 @@ pub enum TransferOrigin {
     User,
     #[serde(rename = "nightwatch")]
     NightWatch,
+    Bulk,
 }
 
 impl TransferOrigin {
@@ -47,12 +49,14 @@ impl TransferOrigin {
         match self {
             TransferOrigin::User => "user",
             TransferOrigin::NightWatch => "nightwatch",
+            TransferOrigin::Bulk => "bulk",
         }
     }
 
     pub fn parse(s: &str) -> Self {
         match s {
             "nightwatch" => TransferOrigin::NightWatch,
+            "bulk" => TransferOrigin::Bulk,
             _ => TransferOrigin::User,
         }
     }
@@ -460,8 +464,24 @@ impl Db {
         Ok(n)
     }
 
-    /// Origin-scoped orphan reap: on Android the main process owns `user`
-    /// transfers and must not touch live `nightwatch` rows owned by the service.
+    /// SAF targets of bulk downloads that still run or can be retried: their tree grant must stay.
+    pub async fn bulk_saf_targets(&self) -> AppResult<Vec<String>> {
+        let v = self
+            .conn
+            .call(|conn| {
+                let mut st = conn.prepare(
+                    "SELECT DISTINCT substr(local_path, 1, instr(local_path, '#')) FROM transfers
+                     WHERE origin='bulk' AND status IN ('active','pending','failed') AND local_path LIKE 'content://%'",
+                )?;
+                let rows = st.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+                Ok::<_, tokio_rusqlite::Error>(rows)
+            })
+            .await?;
+        Ok(v)
+    }
+
+    /// Origin-scoped orphan reap: on Android the main process owns `user` and
+    /// `bulk` transfers and must not touch live `nightwatch` rows owned by the service.
     pub async fn reap_orphan_transfers_by_origin(&self, origin: &str) -> AppResult<usize> {
         let now = chrono::Utc::now().timestamp();
         let origin = origin.to_string();

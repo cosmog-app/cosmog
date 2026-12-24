@@ -70,7 +70,7 @@ export default {
   "errors.archived.title": "Объект в архиве",
   "errors.archived.desc": "Он находится в классе холодного хранения. Сначала восстановите его, затем повторите попытку.",
   "errors.folder_too_many_files.title": "Папка слишком большая",
-  "errors.folder_too_many_files.desc": "В ней больше 500 000 файлов и папок. Загрузите вложенные папки по отдельности.",
+  "errors.folder_too_many_files.desc": "В ней больше 500 000 файлов и папок. Обработайте вложенные папки по отдельности.",
   "errors.plugin_permissions_changed.title": "Плагин запрашивает новые разрешения",
   "errors.plugin_permissions_changed.desc": "Это обновление запрашивает больше доступа, чем установленная версия. Проверьте его на странице плагина и обновите вручную.",
   "errors.folder_source_unavailable.title": "Папка недоступна",

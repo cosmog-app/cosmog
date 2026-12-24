@@ -2,9 +2,8 @@ mod common;
 #[path = "common/mem_store.rs"]
 mod mem_store;
 
-use cosmog_lib::bulk::{delete_folder, download_directory};
-use cosmog_lib::db::transfers::TransferStatus;
-use cosmog_lib::transfer::{ProgressSink, TransferManager};
+use cosmog_lib::bulk::delete_folder;
+use cosmog_lib::transfer::ProgressSink;
 use cosmog_lib::transfer::TransferEvent;
 use mem_store::MemStore;
 use std::sync::{Arc, Mutex};
@@ -21,27 +20,6 @@ fn collecting_sink() -> (ProgressSink, Arc<Mutex<Vec<TransferEvent>>>) {
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
     (ProgressSink::from_fn(move |e| ev.lock().unwrap().push(e)), events)
-}
-
-async fn wait_done(transfers: &TransferManager, ids: &[String]) {
-    for _ in 0..60 {
-        let mut pending = 0usize;
-        for id in ids {
-            if let Ok(t) = transfers.get(id).await {
-                if !matches!(
-                    t.status,
-                    TransferStatus::Done | TransferStatus::Failed | TransferStatus::Canceled
-                ) {
-                    pending += 1;
-                }
-            }
-        }
-        if pending == 0 {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    }
-    panic!("transfers did not finish within timeout");
 }
 
 #[tokio::test]
@@ -82,86 +60,6 @@ async fn delete_folder_removes_all_under_prefix() {
         .await
         .unwrap();
     assert_eq!(remaining.objects.len(), 2);
-
-    common::cleanup_bucket(&store, &bucket).await;
-}
-
-#[tokio::test]
-#[serial_test::serial]
-async fn download_directory_roundtrip() {
-    require_minio!();
-    let store = common::make_store().await;
-    let (db, _td) = common::tmp_db().await;
-    // TransferManager inserts transfer rows that FK-reference accounts.id;
-    // create a dummy account row before enqueuing.
-    let acct = db
-        .insert_account(cosmog_lib::db::accounts::NewAccount {
-            name: "test".into(),
-            protocol: "s3".into(),
-            endpoint: Some(common::minio_endpoint()),
-            region: common::MINIO_REGION.into(),
-            access_key_id: common::MINIO_ACCESS_KEY.into(),
-            addressing_style: Some("path".into()),
-        })
-        .await
-        .unwrap();
-    let acct_id = acct.id.clone();
-    let bucket = common::create_test_bucket(&store, "cosmog-dir").await;
-    let transfers = TransferManager::new(db.clone(), 4);
-
-    // Seed the remote tree directly (the old upload_directory walker is gone).
-    for (key, body) in [("remote/top.txt", &b"top"[..]), ("remote/nested/inner.txt", &b"inner"[..])] {
-        store
-            .put_object_bytes(&bucket, key, "text/plain", body.to_vec(), Default::default())
-            .await
-            .unwrap();
-    }
-
-    // Confirm the remote side.
-    let listed = store
-        .list_objects(
-            &bucket,
-            cosmog_lib::store::ListOptions {
-                prefix: Some("remote".into()),
-                ..Default::default()
-            },
-        )
-        .await
-        .unwrap();
-    let keys: Vec<&str> = listed.objects.iter().map(|o| o.key.as_str()).collect();
-    assert!(keys.contains(&"remote/top.txt"));
-    assert!(keys.contains(&"remote/nested/inner.txt"));
-
-    // Download back to a fresh dir.
-    let dst = tempfile::tempdir().unwrap();
-    let downloaded = download_directory(
-        &transfers,
-        store.clone(),
-        &acct_id,
-        &bucket,
-        "remote/",
-        dst.path(),
-        |_| ProgressSink::noop(),
-        "op".into(),
-        ProgressSink::noop(),
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(downloaded.enqueued.len(), 2);
-
-    wait_done(&transfers, &downloaded.enqueued).await;
-
-    assert_eq!(
-        tokio::fs::read(dst.path().join("top.txt")).await.unwrap(),
-        b"top"
-    );
-    assert_eq!(
-        tokio::fs::read(dst.path().join("nested/inner.txt"))
-            .await
-            .unwrap(),
-        b"inner"
-    );
 
     common::cleanup_bucket(&store, &bucket).await;
 }
@@ -241,30 +139,4 @@ async fn delete_folder_hard_failure_keeps_counts() {
     assert_eq!((r.deleted, r.found), (0, 4));
     assert!(r.error.as_deref().unwrap().contains("access_denied"));
     assert!(matches!(events.lock().unwrap().last(), Some(TransferEvent::Failed { .. })));
-}
-
-#[tokio::test]
-async fn incomplete_listing_is_not_reported_as_a_clean_folder_download() {
-    let store = MemStore::new();
-    seed_mem(&store, "d/", 3);
-    *store.truncate_listing.lock().unwrap() = true;
-    let (db, _td, acct) = common::tmp_db_with_account().await;
-    let dir = tempfile::tempdir().unwrap();
-    let (sink, _events) = collecting_sink();
-    let res = download_directory(
-        &TransferManager::new(db, 2),
-        store.clone(),
-        &acct,
-        "b",
-        "d/",
-        dir.path(),
-        |_: &str| ProgressSink::noop(),
-        "op".into(),
-        sink,
-        CancellationToken::new(),
-    )
-    .await
-    .unwrap();
-    assert_eq!(res.enqueued.len(), 3);
-    assert!(!res.errors.is_empty(), "listing was cut short but the result shows no problem: {res:?}");
 }

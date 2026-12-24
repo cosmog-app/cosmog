@@ -83,7 +83,37 @@ export interface Transfer {
   origin: TransferOrigin;
 }
 
-export type TransferOrigin = "user" | "nightwatch";
+/** bulk: one file of a folder or multi-file download, announced as a whole. */
+export type TransferOrigin = "user" | "nightwatch" | "bulk";
+
+export type BulkDownloadSource = { kind: "folder"; prefix: string } | { kind: "files"; keys: string[] };
+export type BulkSkipReason = "unsafe_path" | "invalid_name" | "name_too_long" | "name_clash" | "missing";
+
+export interface BulkDownloadPlan {
+  files: number;
+  bytes: number;
+  archived: number;
+  skipped: number;
+  skipped_by: Partial<Record<BulkSkipReason, number>>;
+  /** First 100; `skipped` counts all. */
+  skipped_keys: { key: string; reason: BulkSkipReason }[];
+}
+
+export interface BulkDownloadProgress {
+  files: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  bytes: number;
+  bytes_done: number;
+}
+
+export interface BulkDownloadOutcome extends BulkDownloadProgress {
+  canceled: boolean;
+  /** Wire error when it gave up early. */
+  stopped: string | null;
+  first_error: { key: string; error: string } | null;
+}
 
 export type TransferEvent =
   | { kind: "started"; transfer_id: string; bytes_total: number | null }

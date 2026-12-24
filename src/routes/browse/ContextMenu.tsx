@@ -20,6 +20,7 @@ export function ContextMenu(props: {
   onUploadHere: (prefix: string) => void;
   /** Desktop only. */
   onUploadFolderHere?: (prefix: string) => void;
+  onDownloadFolder?: (sub: string) => void;
   onDeleteFolder: (sub: string) => void;
   onPreview: (obj: CachedObjectMeta) => void;
   onDownload: (obj: CachedObjectMeta) => void;
@@ -62,6 +63,13 @@ export function ContextMenu(props: {
             {(fn) => (
               <button class="context-item" onClick={() => { fn()(f().sub); props.onClose(); }}>
                 <span class="context-item-icon"><IconFolder size={14} /></span> {t("folderUpload.entry.uploadFolderHere")}
+              </button>
+            )}
+          </Show>
+          <Show when={props.onDownloadFolder}>
+            {(fn) => (
+              <button class="context-item" onClick={() => { fn()(f().sub); props.onClose(); }}>
+                <span class="context-item-icon"><IconDownload size={14} /></span> {t("bulkDownload.entry")}
               </button>
             )}
           </Show>

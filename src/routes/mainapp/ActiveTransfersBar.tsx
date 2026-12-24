@@ -8,14 +8,16 @@ import { movingFolderJobs } from "../../state/folderJobs";
 import { FolderJobBarItem } from "./FolderJobBarItem";
 import { deleteOps } from "../../state/deleteOps";
 import { DeleteOpBarItem } from "./DeleteOpBarItem";
+import { downloadOps } from "../../state/downloadOps";
+import { DownloadOpBarItem } from "./DownloadOpBarItem";
 
 export function ActiveTransfersBar() {
   const list = () => activeTransfers();
   // A folder job counts as one item, however many files it holds.
   const jobs = () => movingFolderJobs();
-  const count = () => list().length + jobs().length + deleteOps.length;
+  const count = () => list().length + jobs().length + downloadOps.length + deleteOps.length;
   // The Transfers page doesn't list deletes; with only deletes the bar has nowhere to go.
-  const navigable = () => list().length + jobs().length > 0;
+  const navigable = () => list().length + jobs().length + downloadOps.length > 0;
 
   return (
     <Show when={count() > 0}>
@@ -32,6 +34,9 @@ export function ActiveTransfersBar() {
         <div class="active-xfer-list">
           <Index each={deleteOps}>
             {(op) => <DeleteOpBarItem op={op()} />}
+          </Index>
+          <Index each={downloadOps}>
+            {(op) => <DownloadOpBarItem op={op()} />}
           </Index>
           <Index each={jobs()}>
             {(j) => <FolderJobBarItem job={j()} />}

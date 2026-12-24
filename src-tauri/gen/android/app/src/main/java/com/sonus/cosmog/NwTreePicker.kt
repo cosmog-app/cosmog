@@ -25,6 +25,10 @@ object NwTreePicker {
     @Volatile
     var result: String? = null
 
+    // Access kept for the pick under way; downloads also need write.
+    @Volatile
+    private var grantFlags: Int = Intent.FLAG_GRANT_READ_URI_PERMISSION
+
     // Set by MainActivity.onCreate, cleared in onDestroy. The launcher must be
     // registered before RESUMED, so we cannot register it lazily here.
     @Volatile
@@ -35,7 +39,9 @@ object NwTreePicker {
     // Kicked off from a JNI thread. Marks pending, then hops to the UI thread to
     // fire the pre-registered launcher on the current activity.
     @JvmStatic
-    fun launch() {
+    fun launch(write: Boolean) {
+        grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            (if (write) Intent.FLAG_GRANT_WRITE_URI_PERMISSION else 0)
         state = 1
         result = null
         mainHandler.post {
@@ -69,7 +75,7 @@ object NwTreePicker {
             if (act == null) throw IllegalStateException("no activity")
             act.contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                grantFlags,
             )
         } catch (t: Throwable) {
             android.util.Log.w("NwTreePicker", "persist grant failed: $t")

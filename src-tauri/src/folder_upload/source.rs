@@ -100,7 +100,7 @@ pub(super) async fn root_available(job: &JobRow) -> (bool, Option<PathBuf>) {
     (ok, canon)
 }
 
-/// SAF trees picked for folder upload whose job row does not exist yet (pick -> analyze).
+/// SAF trees picked for a folder upload or bulk download that has no row yet.
 static PICKS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 /// A pick never analyzed stops protecting its grant after this.
 const PICK_TTL: Duration = Duration::from_secs(30 * 60);
@@ -125,7 +125,7 @@ fn holds_tree(state: JobState) -> bool {
     !state.is_finished() || state == JobState::CompletedWithErrors
 }
 
-/// A tree URI a job, a pending pick or a Night Watcher watch still reads.
+/// A tree URI a job, a pending pick, a bulk download or a Night Watcher watch still uses.
 pub async fn tree_in_use(db: &Db, uri: &str) -> AppResult<bool> {
     // A picker open right now may be persisting this very tree.
     if crate::saf::pick_in_progress() || pick_pending(uri) {
@@ -133,6 +133,9 @@ pub async fn tree_in_use(db: &Db, uri: &str) -> AppResult<bool> {
     }
     let jobs = db.fu_list_jobs().await?;
     if jobs.iter().any(|j| j.source_kind == KIND_SAF && holds_tree(j.state) && same_tree(&j.source_root, uri)) {
+        return Ok(true);
+    }
+    if db.bulk_saf_targets().await?.iter().any(|t| same_tree(t, uri)) {
         return Ok(true);
     }
     let watches = db.list_watches().await?;
