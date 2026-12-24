@@ -149,6 +149,10 @@ pub async fn delete_folder(
     transfer_id: String,
     cancel: CancellationToken,
 ) -> AppResult<BulkDeleteResult> {
+    // Without the slash the prefix would also match siblings (`photos` and `photos-old/`).
+    if !prefix.ends_with('/') {
+        return Err(AppError::InvalidInput("prefix must end with /".into()));
+    }
     sink.emit(TransferEvent::Started {
         transfer_id: transfer_id.clone(),
         bytes_total: None,

@@ -197,18 +197,10 @@
     align-items: center;
     height: 34px;
     padding: 0 12px;
-    /* Authored casing ("Name"/"Size"), not uppercase: the <button> Name label
-       ignores the base uppercase (WebView UA leaves buttons at none) while the
-       Size <div> applies it, so the two looked inconsistent. */
     text-transform: none;
     letter-spacing: 0.02em;
   }
-  /* Both labels share one faint, weight-600 style. min-height:0 cancels the
-     40px mobile form-button rule that otherwise inflates the Name button and
-     throws the band's vertical rhythm off. */
-  .col-header > button,
   .col-header > div {
-    min-height: 0;
     font-size: 11px;
     font-weight: 600;
     color: var(--text-faint);

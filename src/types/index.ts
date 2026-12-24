@@ -86,7 +86,12 @@ export interface Transfer {
 /** bulk: one file of a folder or multi-file download, announced as a whole. */
 export type TransferOrigin = "user" | "nightwatch" | "bulk";
 
-export type BulkDownloadSource = { kind: "folder"; prefix: string } | { kind: "files"; keys: string[] };
+/** Files (`keys`) and whole folders (`prefixes`, each ending with `/`). */
+export interface ObjectSelection { keys: string[]; prefixes: string[] }
+export type BulkDownloadSource =
+  | { kind: "folder"; prefix: string }
+  | { kind: "files"; keys: string[] }
+  | ({ kind: "selection" } & ObjectSelection);
 export type BulkSkipReason = "unsafe_path" | "invalid_name" | "name_too_long" | "name_clash" | "missing";
 
 export interface BulkDownloadPlan {

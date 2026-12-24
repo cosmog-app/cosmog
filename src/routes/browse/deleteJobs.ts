@@ -3,6 +3,7 @@ import { deleteObjects } from "../../api/objects";
 import {
   finishDeleteOp, isCancelRequested, setBackendId, startDeleteOp, updateDeleteOp,
 } from "../../state/deleteOps";
+import type { ObjectSelection } from "../../types";
 
 // S3 DeleteObjects limit per call.
 const DELETE_BATCH = 1000;
@@ -42,32 +43,68 @@ export async function runFolderDelete(accountId: string, bucket: string, prefix:
   }
 }
 
-export interface KeysDeleteOutcome {
-  deleted: string[];
-  errors: DeleteError[];
+export interface SelectionDeleteOutcome {
+  deleted: number;
+  failed: number;
+  firstError: DeleteError | null;
   canceled: boolean;
-  /** Set when a batch call threw; earlier batches may have gone through. */
-  error?: unknown;
+  /** Set when a call failed as a whole; the rest was not tried. */
+  error: unknown;
+  /** Picks that are not completely gone. */
+  left: ObjectSelection;
 }
 
-/** Frontend-batched delete of explicit keys; cancel stops between batches. */
-export async function runKeysDelete(accountId: string, bucket: string, keys: string[]): Promise<KeysDeleteOutcome> {
+/** Files first, then folder by folder, as one op. Cancel stops between batches and inside folders. */
+export async function runSelectionDelete(
+  accountId: string, bucket: string, selection: ObjectSelection,
+): Promise<SelectionDeleteOutcome> {
+  const { keys, prefixes } = selection;
   const id = startDeleteOp({
-    kind: "keys", accountId, bucket, prefix: "", keys, cancelable: keys.length > DELETE_BATCH,
+    kind: "selection", accountId, bucket, prefix: "", selection,
+    cancelable: keys.length > DELETE_BATCH || prefixes.length > 0,
   });
-  const out: KeysDeleteOutcome = { deleted: [], errors: [], canceled: false };
-  updateDeleteOp(id, { state: "running" });
+  const out: SelectionDeleteOutcome = {
+    deleted: 0, failed: 0, firstError: null, canceled: false, error: null, left: { keys, prefixes },
+  };
+  const gone = new Set<string>();
+  let found = keys.length;
+  const show = (deleted = 0, more = 0) =>
+    updateDeleteOp(id, { deleted: out.deleted + deleted, failed: out.failed, found: found + more, state: "running" });
+  show();
   try {
     for (let i = 0; i < keys.length; i += DELETE_BATCH) {
       if (isCancelRequested(id)) { out.canceled = true; break; }
       const part = await deleteObjects(accountId, bucket, keys.slice(i, i + DELETE_BATCH));
-      out.deleted.push(...part.deleted);
-      out.errors.push(...part.errors);
-      updateDeleteOp(id, { deleted: out.deleted.length, failed: out.errors.length });
+      part.deleted.forEach((k) => gone.add(k));
+      out.deleted += part.deleted.length;
+      out.failed += part.errors.length;
+      out.firstError ??= part.errors[0] ?? null;
+      show();
+    }
+    for (const prefix of prefixes) {
+      if (out.canceled || out.error) break;
+      if (isCancelRequested(id)) { out.canceled = true; break; }
+      let settled = false;
+      const res = await deleteFolder(accountId, bucket, prefix, (e) => {
+        // An event that arrives late must not count on top of the next folder.
+        if (settled) return;
+        if (e.kind === "started") setBackendId(id, e.transfer_id);
+        else if (e.kind === "progress") show(e.bytes_done, e.bytes_total ?? 0);
+      });
+      settled = true;
+      out.deleted += res.deleted;
+      out.failed += res.failed;
+      out.firstError ??= res.errors[0] ?? null;
+      out.canceled = res.canceled;
+      out.error = res.error;
+      found += res.found;
+      show();
+      if (!res.failed && !res.canceled && !res.error) gone.add(prefix);
     }
   } catch (e) {
     out.error = e;
   }
-  finishDeleteOp(id, out.canceled ? "canceled" : out.error || out.errors.length ? "failed" : "done");
+  out.left = { keys: keys.filter((k) => !gone.has(k)), prefixes: prefixes.filter((p) => !gone.has(p)) };
+  finishDeleteOp(id, out.canceled ? "canceled" : out.error || out.failed ? "failed" : "done");
   return out;
 }

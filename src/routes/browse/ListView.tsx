@@ -8,16 +8,23 @@ import {
   FileIcon, fileTypeLabel,
   IconBack, IconDownload, IconLink, IconTrash, IconBucket, IconMore, IconPlus, IconUpload, IconFolder,
 } from "../../utils/icons";
-import type { CachedObjectMeta } from "../../types";
+import type { CachedObjectMeta, ObjectSelection } from "../../types";
 import type { PagedBrowseState } from "../../utils/usePagedBrowse";
 import Spinner from "../../utils/Spinner";
 import { t, tp } from "../../i18n";
 import { DeletingBadge } from "./DeletingBadge";
 import { DraftBadge } from "./DraftBadge";
+import { RowCheck } from "./RowCheck";
+import type { SelectionModel } from "./selection";
 
 export type ListItem =
   | { kind: "folder"; sub: string }
   | { kind: "file"; obj: CachedObjectMeta };
+
+const rowsOf = (items: ListItem[]): ObjectSelection => ({
+  keys: items.flatMap((i) => i.kind === "file" ? [i.obj.key] : []),
+  prefixes: items.flatMap((i) => i.kind === "folder" ? [i.sub] : []),
+});
 
 // Row height must match rendered rows exactly or the virtualizer's slot spacing
 // drifts and rows overlap. Compact 30px everywhere, matching the column pane.
@@ -27,10 +34,8 @@ export function ListView(props: {
   prefix: string;
   browseData: PagedBrowseState;
   onLoadMore: () => void;
-  hasSel: boolean;
-  selected: Set<string>;
+  selection: SelectionModel;
   visible: boolean;
-  onToggleSel: (key: string) => void;
   onPreview: (obj: CachedObjectMeta) => void;
   onDownload: (obj: CachedObjectMeta) => void;
   onCopyLink: (obj: CachedObjectMeta) => void;
@@ -56,6 +61,15 @@ export function ListView(props: {
       ...d.objects.filter((o) => isShownKey(o.key)).map((obj: CachedObjectMeta) => ({ kind: "file" as const, obj })),
     ];
   });
+
+  // Bulk actions must never hit rows that are gone or hidden.
+  createEffect(() => props.selection.retain(rowsOf(listItems())));
+
+  const selectable = createMemo(() =>
+    rowsOf(listItems().filter((i) => !props.isDeleting?.(i.kind === "folder" ? i.sub : i.obj.key))));
+  const selectableCount = () => selectable().keys.length + selectable().prefixes.length;
+  const allSelected = () => selectableCount() > 0 && props.selection.count() >= selectableCount();
+  const hasSel = () => props.selection.count() > 0;
 
   // The virtualizer reads the scroll element's viewport height only when the
   // element ref changes; measure() alone never re-reads it. On mount/first-show
@@ -100,7 +114,12 @@ export function ListView(props: {
   return (
     <>
       <div class="col-header">
-        <button>{t("common.name")}</button>
+        <div class="obj-name-cell">
+          <RowCheck label={t("browse.selection.selectAll")} checked={allSelected()} partial={hasSel() && !allSelected()}
+                    disabled={selectableCount() === 0}
+                    onToggle={() => allSelected() ? props.selection.clear() : props.selection.set(selectable())} />
+          {t("common.name")}
+        </div>
         <div>{t("common.type")}</div>
         <div class="col-num">{t("common.size")}</div>
         <div>{t("common.modified")}</div>
@@ -110,7 +129,7 @@ export function ListView(props: {
       <div class="list-view-scroll-wrap">
         <div
           ref={(el) => { scrollDiv = el; setVirtScrollEl(el); }}
-          class={`object-list object-list-scroll ${props.hasSel ? "has-selection" : ""}`}
+          class={`object-list object-list-scroll ${hasSel() ? "has-selection" : ""}`}
           classList={{ loading: props.browseData.loading && listItems().length > 0 }}
         >
           <Show when={props.browseData.error}>
@@ -180,25 +199,36 @@ export function ListView(props: {
                         transform: `translateY(${vrow().start}px)`,
                       }}>
                         <Show when={item().kind === "folder"}>
-                          <button
-                            class="obj-row folder-row"
-                            classList={{ "is-deleting": !!props.isDeleting?.((item() as { kind: "folder"; sub: string }).sub) }}
-                            disabled={!!props.isDeleting?.((item() as { kind: "folder"; sub: string }).sub)}
-                            style={`height:${LIST_ROW_H}px;width:100%`}
-                            onClick={() => navigateToPrefix((item() as { kind: "folder"; sub: string }).sub)}
-                            onContextMenu={(e) => props.onCtxFolder(e, (item() as { kind: "folder"; sub: string }).sub)}
-                          >
-                            <div class="obj-name-cell">
-                              <span class="obj-checkbox-spacer" />
-                              <FileIcon name={(item() as { kind: "folder"; sub: string }).sub} folder />
-                              <span class="obj-name">{basename((item() as { kind: "folder"; sub: string }).sub.replace(/\/$/, ""))}</span>
-                              <Show when={props.isDeleting?.((item() as { kind: "folder"; sub: string }).sub)}><DeletingBadge /></Show>
-                            </div>
-                            <div class="obj-type">{t("browse.list.folder")}</div>
-                            <div class="obj-size" />
-                            <div class="obj-date" />
-                            <div class="obj-actions" />
-                          </button>
+                          {(() => {
+                            const sub = () => (item() as { kind: "folder"; sub: string }).sub;
+                            const name = () => basename(sub().replace(/\/$/, ""));
+                            const busy = () => !!props.isDeleting?.(sub());
+                            return (
+                              <div
+                                class="obj-row folder-row"
+                                classList={{ selected: props.selection.has("prefixes", sub()), "is-deleting": busy() }}
+                                style={`height:${LIST_ROW_H}px`}
+                                onClick={(e) => {
+                                  if (e.metaKey || e.ctrlKey) props.selection.toggle("prefixes", sub());
+                                  else navigateToPrefix(sub());
+                                }}
+                                onContextMenu={(e) => props.onCtxFolder(e, sub())}
+                              >
+                                <div class="obj-name-cell">
+                                  <RowCheck label={name()} checked={props.selection.has("prefixes", sub())} disabled={busy()}
+                                            onToggle={() => props.selection.toggle("prefixes", sub())} />
+                                  <FileIcon name={sub()} folder />
+                                  {/* A button for the keyboard; its click is handled by the row. */}
+                                  <button type="button" class="obj-name obj-name-btn" disabled={busy()}>{name()}</button>
+                                  <Show when={busy()}><DeletingBadge /></Show>
+                                </div>
+                                <div class="obj-type">{t("browse.list.folder")}</div>
+                                <div class="obj-size" />
+                                <div class="obj-date" />
+                                <div class="obj-actions" />
+                              </div>
+                            );
+                          })()}
                         </Show>
                         <Show when={item().kind === "file"}>
                           {(() => {
@@ -206,18 +236,17 @@ export function ListView(props: {
                             return (
                               <div
                                 class="obj-row"
-                                classList={{ selected: props.selected.has(obj().key), "is-deleting": !!props.isDeleting?.(obj().key) }}
+                                classList={{ selected: props.selection.has("keys", obj().key), "is-deleting": !!props.isDeleting?.(obj().key) }}
                                 style={`height:${LIST_ROW_H}px`}
                                 onClick={(e) => {
-                                  if (e.metaKey || e.ctrlKey) props.onToggleSel(obj().key);
+                                  if (e.metaKey || e.ctrlKey) props.selection.toggle("keys", obj().key);
                                   else props.onPreview(obj());
                                 }}
                               >
                                 <div class="obj-name-cell">
-                                  <input type="checkbox" class="obj-checkbox"
-                                         checked={props.selected.has(obj().key)}
-                                         onClick={(e) => e.stopPropagation()}
-                                         onChange={() => props.onToggleSel(obj().key)} />
+                                  <RowCheck label={obj().basename} checked={props.selection.has("keys", obj().key)}
+                                            disabled={!!props.isDeleting?.(obj().key)}
+                                            onToggle={() => props.selection.toggle("keys", obj().key)} />
                                   <FileIcon name={obj().basename} contentType={obj().content_type} />
                                   <span class="obj-name">{obj().basename}</span>
                                   <Show when={props.hasDraft?.(obj().key)}><DraftBadge /></Show>

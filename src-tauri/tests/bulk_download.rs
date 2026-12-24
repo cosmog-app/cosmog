@@ -101,6 +101,81 @@ async fn selected_files_land_directly_in_the_destination() {
     assert_eq!((e.read("a.txt").as_deref(), e.read("b.txt"), e.read("c.txt").as_deref()), (Some("A"), None, Some("C")));
 }
 
+fn selection(keys: &[&str], prefixes: &[&str]) -> Source {
+    let own = |v: &[&str]| v.iter().map(|s| s.to_string()).collect();
+    Source::Selection { keys: own(keys), prefixes: own(prefixes) }
+}
+
+#[tokio::test]
+async fn a_mixed_selection_keeps_folder_names_and_puts_files_beside_them() {
+    let e = env(&[
+        ("d/", ""), ("d/a.txt", "A"), ("d/b.txt", "B"), ("d/photos/1.jpg", "one"), ("d/photos/in/2.jpg", "two"),
+        ("d/photos-old/3.jpg", "no"), ("d/empty/", ""), ("d/photosfile", "no"),
+    ])
+    .await;
+    let plan = e.plan(selection(&["d/", "d/a.txt"], &["d/photos/", "d/empty/", "d/gone/"])).await;
+    assert_eq!((plan.summary.files, plan.summary.bytes, plan.summary.skipped), (3, 7, 1));
+    assert_eq!(plan.summary.skipped_keys[0].key, "d/gone/");
+    let out = e.run(plan, OnExisting::Skip).await;
+    assert_eq!((out.progress.done, out.progress.failed), (3, 0));
+    assert_eq!(e.read("a.txt").as_deref(), Some("A"));
+    assert_eq!(e.read("photos/1.jpg").as_deref(), Some("one"));
+    assert_eq!(e.read("photos/in/2.jpg").as_deref(), Some("two"));
+    let mut top: Vec<_> = std::fs::read_dir(e.dest.path()).unwrap().map(|d| d.unwrap().file_name().into_string().unwrap()).collect();
+    top.sort();
+    assert_eq!(top, ["a.txt", "empty", "photos"]);
+}
+
+#[tokio::test]
+async fn picks_that_need_the_same_name_are_reported() {
+    let e = env(&[("d/photos", "file"), ("d/photos/1.jpg", "one"), ("d/bare", "file"), ("d/bare/", "")]).await;
+    let plan = e.plan(selection(&["d/photos", "d/bare"], &["d/photos/", "d/bare/"])).await;
+    assert_eq!((plan.summary.files, plan.summary.skipped_by.get("name_clash")), (1, Some(&2)));
+    let skipped: Vec<_> = plan.summary.skipped_keys.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(skipped, ["d/photos", "d/bare"]);
+
+    let e = env(&[("d/A.txt", "1"), ("d/a.txt", "2"), ("d/Pics/x", "3"), ("d/pics/X", "4")]).await;
+    let mac = LocalRules { ignores_case: true, ..LINUX };
+    let source = selection(&["d/A.txt", "d/a.txt"], &["d/Pics/", "d/pics/"]);
+    let plan = plan::build(e.store.clone(), &e.acct, "b", source, mac, |_| {}, &CancellationToken::new()).await.unwrap();
+    let kept: Vec<_> = plan.files.iter().map(|f| f.key.as_str()).collect();
+    assert_eq!(kept, ["d/A.txt", "d/Pics/x"]);
+}
+
+#[tokio::test]
+async fn a_selection_needs_picks_and_whole_folder_names() {
+    let e = env(&[("photos/1", "1"), ("photos-old/2", "2")]).await;
+    for bad in [selection(&[], &[]), selection(&["photos/1"], &["photos"]), selection(&[], &[""])] {
+        let err = plan_of(e.store.clone(), &e.acct, "b", bad).await.unwrap_err();
+        assert_eq!(err.code(), "invalid_input");
+    }
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn minio_mixed_selection_leaves_siblings_alone() {
+    require_minio!();
+    let store = common::make_store().await;
+    let (db, _td, acct) = common::tmp_db_with_account().await;
+    let bucket = common::create_test_bucket(&store, "cosmog-seldl").await;
+    for k in ["photos/1.jpg", "photos/in/2.jpg", "photos-old/3.jpg", "readme.txt"] {
+        store.put_object_bytes(&bucket, k, "text/plain", format!("body of {k}").into_bytes(), Default::default()).await.unwrap();
+    }
+    let source = selection(&["readme.txt"], &["photos/"]);
+    let plan = plan_of(store.clone(), &acct, &bucket, source).await.unwrap();
+    assert_eq!((plan.summary.files, plan.summary.skipped), (3, 0));
+    let dest = tempfile::tempdir().unwrap();
+    let root = local::resolve_root(&dest.path().to_string_lossy()).await.unwrap();
+    let job = Job { plan: Arc::new(plan), dest: Dest::local(root), on_existing: OnExisting::Skip, window: 4 };
+    let out = run::run(&TransferManager::new(db, 4), store.clone(), job, |_| {}, CancellationToken::new()).await;
+    assert_eq!((out.progress.done, out.progress.failed), (3, 0), "{out:?}");
+    for k in ["photos/1.jpg", "photos/in/2.jpg", "readme.txt"] {
+        assert_eq!(std::fs::read_to_string(dest.path().join(k)).unwrap(), format!("body of {k}"));
+    }
+    assert!(!dest.path().join("photos-old").exists());
+    common::cleanup_bucket(&store, &bucket).await;
+}
+
 #[tokio::test]
 async fn keys_that_escape_the_folder_are_reported_and_never_written() {
     let e = env(&[("d/ok", "1"), ("d/../../evil", "2"), ("d//double", "3"), ("d/..\\win", "4")]).await;

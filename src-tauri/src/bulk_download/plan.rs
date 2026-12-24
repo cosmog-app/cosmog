@@ -24,6 +24,8 @@ pub enum Source {
     Folder { prefix: String },
     /// Files of one remote folder, saved directly in the destination.
     Files { keys: Vec<String> },
+    /// Files and folders ticked together: files directly in the destination, folders by name.
+    Selection { keys: Vec<String>, prefixes: Vec<String> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,26 +84,51 @@ pub async fn build(
     found: impl Fn(usize),
     cancel: &CancellationToken,
 ) -> AppResult<Plan> {
+    if let Source::Selection { keys, prefixes } = &source {
+        // Without the slash a prefix would also match its siblings (`photos` and `photos-old/`).
+        if prefixes.iter().any(|p| !p.ends_with('/')) || (keys.is_empty() && prefixes.is_empty()) {
+            return Err(AppError::InvalidInput("selection is empty or has a prefix without /".into()));
+        }
+    }
     let mut summary = PlanSummary::default();
-    let (objects, base) = tokio::select! {
+    // Objects of each pick, with the remote folder their local paths start after.
+    let picks: Vec<(&str, Vec<ObjectMeta>)> = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(AppError::Canceled("download plan".into())),
         r = async {
             match &source {
                 Source::Folder { prefix } => {
-                    Ok::<_, AppError>((list_all(&store, bucket, prefix, &found).await?, parent(prefix.trim_end_matches('/'))))
+                    Ok::<_, AppError>(vec![(folder_base(prefix), list_all(&store, bucket, prefix, 0, &found).await?)])
                 }
                 Source::Files { keys } => {
                     let base = keys.first().map(|k| parent(k)).unwrap_or_default();
-                    Ok((head_all(&store, bucket, keys, &mut summary).await?, base))
+                    Ok(vec![(base, head_all(&store, bucket, keys, &mut summary).await?)])
+                }
+                Source::Selection { keys, prefixes } => {
+                    let base = keys.first().map(|k| parent(k)).unwrap_or_default();
+                    let mut picks = vec![(base, head_all(&store, bucket, keys, &mut summary).await?)];
+                    let mut total = picks[0].1.len();
+                    for prefix in prefixes {
+                        let objects = list_all(&store, bucket, prefix, total, &found).await?;
+                        if objects.is_empty() {
+                            summary.skip(prefix.clone(), SkipReason::Missing);
+                        }
+                        total += objects.len();
+                        picks.push((folder_base(prefix), objects));
+                    }
+                    Ok(picks)
                 }
             }
         } => r?,
     };
 
     let (mut files, mut dirs) = (Vec::new(), Vec::new());
-    for o in objects {
+    for (base, o) in picks.into_iter().flat_map(|(base, objects)| objects.into_iter().map(move |o| (base, o))) {
         let rel = o.key.strip_prefix(base).unwrap_or(&o.key);
+        // The open folder's own marker, listed as a file by some views: nothing to save.
+        if rel.is_empty() {
+            continue;
+        }
         if let Some(dir) = rel.strip_suffix('/') {
             // An unsafe marker has no content to miss, but its files are reported one by one.
             if names::check(dir, rules).is_none() {
@@ -114,7 +141,10 @@ pub async fn build(
             None => files.push((PlanFile { rel: rel.to_string(), size: o.size.max(0) as u64, key: o.key.clone() }, is_archived(&o))),
         }
     }
-    let clashes = names::clashes(&files.iter().map(|(f, _)| f.rel.as_str()).collect::<Vec<_>>(), rules);
+    // A folder with only a marker has no file to claim its name, so a stand-in does.
+    let markers: Vec<String> = dirs.iter().map(|d| format!("{d}/.")).collect();
+    let rels: Vec<&str> = files.iter().map(|(f, _)| f.rel.as_str()).chain(markers.iter().map(String::as_str)).collect();
+    let clashes = names::clashes(&rels, rules);
     let mut kept = Vec::with_capacity(files.len());
     for (i, (f, archived)) in files.into_iter().enumerate() {
         if clashes.contains(&i) {
@@ -134,11 +164,23 @@ fn parent(key: &str) -> &str {
     key.rfind('/').map_or("", |i| &key[..=i])
 }
 
+/// What to cut off the keys under `prefix` so that they keep the folder's own name.
+fn folder_base(prefix: &str) -> &str {
+    parent(prefix.trim_end_matches('/'))
+}
+
 fn is_archived(o: &ObjectMeta) -> bool {
     matches!(o.storage_class.as_deref(), Some("GLACIER" | "DEEP_ARCHIVE"))
 }
 
-async fn list_all(store: &Arc<dyn ObjectStore>, bucket: &str, prefix: &str, found: &impl Fn(usize)) -> AppResult<Vec<ObjectMeta>> {
+/// `before`: objects already found for this plan; they count towards the cap.
+async fn list_all(
+    store: &Arc<dyn ObjectStore>,
+    bucket: &str,
+    prefix: &str,
+    before: usize,
+    found: &impl Fn(usize),
+) -> AppResult<Vec<ObjectMeta>> {
     let mut out: Vec<ObjectMeta> = Vec::new();
     let mut continuation = None;
     loop {
@@ -150,8 +192,8 @@ async fn list_all(store: &Arc<dyn ObjectStore>, bucket: &str, prefix: &str, foun
         };
         let page = store.list_objects(bucket, opts).await?;
         out.extend(page.objects);
-        found(out.len());
-        if out.len() > MAX_ENTRIES {
+        found(before + out.len());
+        if before + out.len() > MAX_ENTRIES {
             return Err(AppError::FolderTooManyFiles(prefix.into()));
         }
         if !page.is_truncated {

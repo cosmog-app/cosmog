@@ -1,4 +1,4 @@
-import { createSignal, createResource, For, Show, createEffect, onMount, onCleanup, ErrorBoundary, untrack, on } from "solid-js";
+import { createSignal, createResource, For, Show, createEffect, onMount, onCleanup, ErrorBoundary, on } from "solid-js";
 import { uploadsLanded } from "../../state/landed";
 import { createPagedBrowse } from "../../utils/usePagedBrowse";
 import {
@@ -7,7 +7,9 @@ import {
 } from "../../api/search";
 import { getBucketEncryptionStatus, hasEncryptionIdentity } from "../../api/encryption";
 import { deleteObject, presignGet, createFolder, headObject } from "../../api/objects";
-import { runFolderDelete, runKeysDelete } from "./deleteJobs";
+import { runFolderDelete, runSelectionDelete } from "./deleteJobs";
+import { confirmSelectionDelete, reportSelectionDelete } from "./selectionDelete";
+import { createSelection, downloadSource } from "./selection";
 import { isKeyDeleting } from "../../state/deleteOps";
 import { notify } from "../../utils/notify";
 import {
@@ -17,7 +19,7 @@ import {
 import { useBackHandler } from "../../utils/androidBack";
 import { toast, errMsg } from "../../state/toast";
 import { confirmDialog } from "../../state/confirm";
-import { confirmDestructive, isShownKey, showHiddenFiles } from "../../state/settings";
+import { confirmDestructive } from "../../state/settings";
 import { getPref, setPref } from "../../state/prefs";
 import type { BulkDownloadSource, CachedObjectMeta } from "../../types";
 import { DownloadModal, UploadModal, NewFolderModal, RenameModal } from "./modals";
@@ -35,7 +37,7 @@ import { SearchResultsPane } from "./SearchResultsPane";
 import { ContextMenu, type CtxMenu } from "./ContextMenu";
 import { ListView } from "./ListView";
 import Spinner from "../../utils/Spinner";
-import { t, tp } from "../../i18n";
+import { t } from "../../i18n";
 import { folderUploadPlatform, isDesktopShell, isTauri } from "../../utils/platform";
 import { FolderUploadModal } from "./folderUpload/FolderUploadModal";
 import { pickFolder } from "./folderUpload/pickFolder";
@@ -254,7 +256,7 @@ export function ObjectBrowser(props: {
     return result;
   };
 
-  const [selected, setSelected] = createSignal<Set<string>>(new Set());
+  const selection = createSelection();
   const [showUpload, setShowUpload] = createSignal<string | false>(false);
   const [showNewFolder, setShowNewFolder] = createSignal<string | null>(null);
   const [showNewFile, setShowNewFile] = createSignal<string | null>(null);
@@ -297,7 +299,7 @@ export function ObjectBrowser(props: {
     if (showNewFile() !== null) { setShowNewFile(null); return true; }
     if (showUpload() !== false) { setShowUpload(false); setPendingDrop([]); return true; }
     if (showEncryption()) { setShowEncryption(false); return true; }
-    if (selected().size > 0) { setSelected(new Set<string>()); return true; }
+    if (selection.count() > 0) { selection.clear(); return true; }
     return false;
   });
 
@@ -307,16 +309,9 @@ export function ObjectBrowser(props: {
       setPendingFolders((prev) => prev.filter((f) => !realSubs.has(f)));
   });
 
-  createEffect(() => { props.prefix; props.bucket; props.accountId; setSelected(new Set<string>()); });
+  createEffect(() => { props.prefix; props.bucket; props.accountId; selection.clear(); });
   createEffect(() => { props.bucket; props.accountId; setPendingFolders([]); });
-  createEffect(() => { viewMode(); setSelected(new Set<string>()); setPreviewTarget(null); });
-  // Hiding dotfiles must also drop them from the selection, or bulk actions hit invisible keys.
-  createEffect(() => {
-    if (showHiddenFiles()) return;
-    const cur = untrack(selected);
-    const kept = [...cur].filter(isShownKey);
-    if (kept.length !== cur.size) setSelected(new Set(kept));
-  });
+  createEffect(() => { viewMode(); selection.clear(); setPreviewTarget(null); });
 
   // Consume pendingPreview set by navigateToObject (from Search).
   createEffect(() => {
@@ -335,12 +330,6 @@ export function ObjectBrowser(props: {
 
   const deleting = (key: string) => isKeyDeleting(props.accountId, props.bucket, key);
 
-  function toggleSel(key: string) {
-    const s = new Set<string>(selected());
-    s.has(key) ? s.delete(key) : s.add(key);
-    setSelected(s);
-  }
-
   // Props are live: a bucket switch mid-operation must not retarget later calls.
   const sameTarget = (accountId: string, bucket: string) =>
     props.accountId === accountId && props.bucket === bucket;
@@ -355,12 +344,11 @@ export function ObjectBrowser(props: {
       danger: true,
     });
     if (!ok) return;
+    if (sameTarget(accountId, bucket)) selection.dropUnder(sub);
     try {
       const res = await runFolderDelete(accountId, bucket, sub);
       if (sameTarget(accountId, bucket)) {
         dropPreviewUnder(accountId, bucket, sub, res.canceled || !!res.error || res.failed > 0);
-        // Selection is per folder; leftovers under `sub` just get deselected.
-        setSelected((prev) => new Set([...prev].filter((k) => !k.startsWith(sub))));
         setPendingFolders((prev) => prev.filter((f) => !f.startsWith(sub)));
         setRefresh((n) => n + 1);
       }
@@ -416,45 +404,22 @@ export function ObjectBrowser(props: {
   }
 
   async function handleBulkDelete() {
-    const keys = Array.from(selected());
-    if (!keys.length) return;
-    const accountId = props.accountId;
-    const bucket = props.bucket;
-    const ok = await confirmDestructive({
-      title: tp("browse.delete.bulkTitle", keys.length),
-      body: keys.slice(0, 5).join("\n") + (keys.length > 5 ? "\n" + t("browse.delete.andMore", { count: keys.length - 5 }) : "") + "\n\n" + t("browse.delete.irreversible"),
-      confirmLabel: t("common.delete"),
-      danger: true,
-    });
-    if (!ok) return;
+    const sel = selection.get();
+    const { accountId, bucket, prefix } = props;
+    if (!selection.count() || !await confirmSelectionDelete(sel)) return;
     // Rows show their own deleting state; leftovers are reselected at the end.
-    if (sameTarget(accountId, bucket)) setSelected(new Set<string>());
-    const res = await runKeysDelete(accountId, bucket, keys);
+    if (sameTarget(accountId, bucket)) selection.clear();
+    const res = await runSelectionDelete(accountId, bucket, sel);
     if (sameTarget(accountId, bucket)) {
-      const gone = new Set(res.deleted);
-      if (previewTarget() && gone.has(previewTarget()!.key)) setPreviewTarget(null);
-      // Failed and skipped keys get reselected so the user can retry.
-      setSelected((prev) => new Set([...prev, ...keys.filter((k) => !gone.has(k))]));
+      const key = previewTarget()?.key;
+      if (key && sel.keys.includes(key) && !res.left.keys.includes(key)) setPreviewTarget(null);
+      for (const p of sel.prefixes) dropPreviewUnder(accountId, bucket, p, res.left.prefixes.includes(p));
+      setPendingFolders((prev) => prev.filter((f) => !sel.prefixes.some((p) => f.startsWith(p))));
+      // Reselected for a retry, but only where the user can still see them.
+      if (props.prefix === prefix && viewMode() === "list") selection.add(res.left);
       setRefresh((n) => n + 1);
     }
-    if (res.error) { toast.err(res.error); return; }
-    if (res.canceled) {
-      toast.info(t("browse.delete.canceledTitle"), t("browse.delete.canceledBody", { deleted: res.deleted.length, name: bucket }));
-    } else if (res.errors.length) {
-      const first = res.errors[0];
-      toast.warn(
-        t("browse.delete.partialBucket", {
-          deleted: res.deleted.length, failed: res.errors.length, bucket,
-          key: first.key, message: first.message,
-        }),
-        t("browse.delete.partialTitle"),
-      );
-    } else {
-      const n = res.deleted.length;
-      notify(tp("browse.delete.bulkDone", n), bucket, {
-        largeBody: tp("browse.delete.bulkDoneLarge", n, { bucket }),
-      });
-    }
+    reportSelectionDelete(bucket, res);
   }
 
   // Unsaved plugin drafts in this bucket get a marker; re-read whenever the listing refreshes.
@@ -575,8 +540,6 @@ export function ObjectBrowser(props: {
     });
   });
 
-  const hasSel = () => selected().size > 0;
-
   let columnsScrollEl: HTMLDivElement | undefined;
   let scrollPending = false;
 
@@ -642,11 +605,11 @@ export function ObjectBrowser(props: {
         />
       </Show>
 
-      <Show when={hasSel() && !searchQuery()}>
+      <Show when={selection.count() > 0 && !searchQuery()}>
         <BulkBar
-          count={selected().size}
-          onClear={() => setSelected(new Set<string>())}
-          onDownload={isTauri ? () => setBulkDownload({ kind: "files", keys: [...selected()] }) : undefined}
+          count={selection.count()}
+          onClear={selection.clear}
+          onDownload={isTauri ? () => setBulkDownload(downloadSource(selection.get())) : undefined}
           onDelete={handleBulkDelete}
         />
       </Show>
@@ -732,10 +695,8 @@ export function ObjectBrowser(props: {
           onLoadMore={browseLoadMore}
           isDeleting={deleting}
           hasDraft={draftIn}
-          hasSel={hasSel()}
-          selected={selected()}
+          selection={selection}
           visible={viewMode() === "list"}
-          onToggleSel={toggleSel}
           onPreview={(obj) => setPreviewTarget(obj)}
           onDownload={(obj) => setDownloadTarget(obj)}
           onCopyLink={handleCopyLink}
@@ -806,7 +767,7 @@ export function ObjectBrowser(props: {
       <Show when={bulkDownload()} keyed>
         {(source) => <BulkDownloadModal accountId={props.accountId} bucket={props.bucket} source={source}
                                         defaultDir={props.defaultDownloadDir}
-                                        onStarted={() => { if (source.kind === "files") setSelected(new Set<string>()); }}
+                                        onStarted={() => { if (source.kind !== "folder") selection.clear(); }}
                                         onClose={() => setBulkDownload(null)} />}
       </Show>
 

@@ -140,3 +140,39 @@ async fn delete_folder_hard_failure_keeps_counts() {
     assert!(r.error.as_deref().unwrap().contains("access_denied"));
     assert!(matches!(events.lock().unwrap().last(), Some(TransferEvent::Failed { .. })));
 }
+
+#[tokio::test]
+#[serial_test::serial]
+async fn delete_folder_spares_look_alike_names() {
+    require_minio!();
+    let store = common::make_store().await;
+    let (db, _td) = common::tmp_db().await;
+    let bucket = common::create_test_bucket(&store, "cosmog-alike").await;
+    for k in ["photos/1", "photos/in/2", "photos-old/3", "photos.txt"] {
+        store.put_object_bytes(&bucket, k, "text/plain", b"x".to_vec(), Default::default()).await.unwrap();
+    }
+    let run = |prefix: &'static str| {
+        delete_folder(&db, store.clone(), "acct", &bucket, prefix, ProgressSink::noop(), "tid".into(), CancellationToken::new())
+    };
+    assert_eq!(run("photos").await.unwrap_err().code(), "invalid_input");
+    assert_eq!(run("photos/").await.unwrap().deleted, 2);
+    let left = store.list_objects(&bucket, Default::default()).await.unwrap().objects;
+    let left: Vec<_> = left.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(left, ["photos-old/3", "photos.txt"]);
+    common::cleanup_bucket(&store, &bucket).await;
+}
+
+// In memory: MinIO does not list `photos/` at all while an object `photos` exists.
+#[tokio::test]
+async fn delete_folder_spares_a_file_of_the_same_name() {
+    let store = MemStore::new();
+    for k in ["photos", "photos/1", "photos/in/2", "photos-old/3"] {
+        store.put_object_bytes_sync(k, b"x");
+    }
+    let (db, _td) = common::tmp_db().await;
+    let r = delete_folder(&db, store.clone(), "acct", "b", "photos/", ProgressSink::noop(), "tid".into(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(r.deleted, 2);
+    assert_eq!(store.keys(), ["photos", "photos-old/3"]);
+}

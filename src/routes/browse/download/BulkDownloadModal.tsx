@@ -124,7 +124,7 @@ export function BulkDownloadModal(props: {
   return (
     <div class="modal-backdrop" onClick={props.onClose}>
       <div class="modal bulk-dl-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
-        <div class="modal-title">{name ? t("bulkDownload.folderTitle", { name }) : t("bulkDownload.filesTitle")}</div>
+        <div class="modal-title">{name ? t("bulkDownload.folderTitle", { name }) : t(source.kind === "selection" ? "browse.selection.downloadTitle" : "bulkDownload.filesTitle")}</div>
         <div class="modal-sub">{source.kind === "folder" ? `${bucket}/${source.prefix}` : bucket}</div>
 
         <Show when={err()}><div class="status-msg err">{err()}</div></Show>
