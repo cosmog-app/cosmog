@@ -1,0 +1,46 @@
+name: Test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+  rust:
+    runs-on: ubuntu-24.04
+    env:
+      # Without these the S3 suites skip and still show as passed.
+      REQUIRE_MINIO: '1'
+      FU_REQUIRE_MINIO: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: Start MinIO
+        run: docker compose up -d --wait minio
+      # tauri::generate_context! needs the built frontend directory to exist.
+      - run: mkdir -p dist
+      - run: cargo test --features nw-test-hooks --no-fail-fast
+        working-directory: src-tauri

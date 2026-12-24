@@ -234,7 +234,7 @@ Android prerequisites: Android Studio, SDK 36, NDK 27, Java 17, and the Rust tar
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android
 ```
 
-Rust tests: start MinIO with `docker compose up -d minio` (`docker-compose.yml`, `localhost:9000`, override with `MINIO_ENDPOINT`), then `cargo test` in `src-tauri/`. Without MinIO the S3 suites skip silently and still pass. The Night Watcher e2e also needs `--features nw-test-hooks --test night_watcher_e2e`. Folder upload: `folder_upload_db` (SQLite only), `folder_upload_engine` (in-memory store), `folder_upload` (MinIO); `FU_REQUIRE_MINIO=1` makes `folder_upload` fail instead of skip when MinIO is down.
+Rust tests: start MinIO with `docker compose up -d minio` (`docker-compose.yml`, `localhost:9000`, override with `MINIO_ENDPOINT`), then `cargo test` in `src-tauri/`. Without MinIO the S3 suites skip silently and still pass; `REQUIRE_MINIO=1` makes them fail instead. The Night Watcher e2e also needs `--features nw-test-hooks --test night_watcher_e2e`. Folder upload: `folder_upload_db` (SQLite only), `folder_upload_engine` (in-memory store), `folder_upload` (MinIO); `FU_REQUIRE_MINIO=1` makes `folder_upload` fail instead of skip when MinIO is down.
 
 ## Scripts
 

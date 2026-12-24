@@ -37,11 +37,12 @@ pub async fn minio_available() -> bool {
     }
 }
 
-/// Macro: skip the rest of a test function if MinIO is down.
+/// Macro: skip the rest of a test function if MinIO is down, or fail with REQUIRE_MINIO=1.
 #[macro_export]
 macro_rules! require_minio {
     () => {
         if !$crate::common::minio_available().await {
+            assert!(std::env::var("REQUIRE_MINIO").is_err(), "MinIO required but not reachable");
             eprintln!("skipping: MinIO not reachable at {}", $crate::common::minio_endpoint());
             return;
         }
