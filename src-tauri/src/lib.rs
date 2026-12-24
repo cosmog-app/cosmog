@@ -15,6 +15,7 @@ pub mod error;
 pub mod folder_upload;
 #[cfg(not(target_os = "android"))]
 pub mod mcp;
+pub mod move_copy;
 pub mod night_watcher;
 #[cfg(target_os = "android")]
 pub mod night_watcher_headless;
@@ -491,6 +492,8 @@ pub fn run() {
             commands::bulk_download_jobs::bulk_download_resume,
             commands::bulk_download_jobs::bulk_download_pause,
             commands::bulk_download_jobs::bulk_download_discard,
+            commands::move_copy::move_copy_plan,
+            commands::move_copy::move_copy_start,
 
             commands::capabilities::probe_account_capabilities,
             commands::capabilities::probe_bucket_capabilities,

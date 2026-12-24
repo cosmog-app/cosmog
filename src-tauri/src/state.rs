@@ -39,6 +39,7 @@ pub struct AppState {
     bulk_cancels: Arc<DashMap<String, CancellationToken>>,
     /// The download waiting for the user's ok, by op id. One dialog, so one plan.
     download_plan: Arc<std::sync::Mutex<Option<(String, Arc<crate::bulk_download::plan::Plan>)>>>,
+    pub move_plan: crate::move_copy::PlanSlot,
     /// In-flight prefix syncs; guards against overlapping mark/sweep cycles
     /// (FE polling would otherwise corrupt the cache).
     prefix_syncs: Arc<DashSet<(String, String, String)>>,
@@ -76,6 +77,7 @@ impl AppState {
             scan_cancels: Arc::new(DashMap::new()),
             bulk_cancels: Arc::new(DashMap::new()),
             download_plan: Arc::new(std::sync::Mutex::new(None)),
+            move_plan: Default::default(),
             prefix_syncs: Arc::new(DashSet::new()),
             prefix_sync_errors: Arc::new(DashMap::new()),
             settings_cache: Arc::new(RwLock::new(None)),

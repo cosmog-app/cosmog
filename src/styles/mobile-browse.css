@@ -273,6 +273,7 @@
     left: 0;
     right: 0;
     z-index: 800;
+    flex-wrap: wrap;
     padding: 10px 12px;
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
     padding-left: calc(12px + env(safe-area-inset-left));
@@ -282,8 +283,13 @@
     background: var(--accent-soft);
     box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.15);
   }
+  /* Lets the last rows scroll clear of the pinned bar. */
+  .object-list-scroll.has-selection { padding-bottom: 120px; }
   .bulk-bar .bulk-actions {
     gap: 4px;
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
   }
 
   /* ── preview pane: full-screen overlay (respect status bar) ──────────── */

@@ -29,6 +29,7 @@ mod download;
 mod upload;
 mod util;
 
+pub(crate) use upload::adaptive_part_size;
 use util::s3_err;
 
 /// `endpoint` None = plain AWS. `addressing_style`: "path" | "virtual" | "auto" (path-style when an endpoint is set).
@@ -511,32 +512,47 @@ impl ObjectStore for S3Store {
     }
 
     async fn head_object(&self, bucket: &str, key: &str) -> AppResult<ObjectMeta> {
-        let resp = self
-            .client
-            .head_object()
-            .bucket(bucket)
-            .key(key)
-            .send()
-            .await
-            .map_err(|e| classify_aws("head_object", e))?;
-        // SDK already strips the `x-amz-meta-` prefix from metadata keys.
-        let user_metadata = resp
-            .metadata()
-            .map(|m| m.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
-            .unwrap_or_default();
-        Ok(ObjectMeta {
-            key: key.to_string(),
-            size: resp.content_length().unwrap_or_default(),
-            etag: resp.e_tag().map(|s| s.to_string()),
-            last_modified: resp.last_modified().map(|d| d.secs()),
-            // S3 omits the header for STANDARD objects.
-            storage_class: Some(
-                resp.storage_class().map_or("STANDARD", |s| s.as_str()).to_string(),
-            ),
-            content_type: resp.content_type().map(|s| s.to_string()),
-            version_id: resp.version_id().map(|s| s.to_string()),
-            user_metadata,
-        })
+        Ok(self.head_for_copy(bucket, key).await?.0)
+    }
+
+    async fn head_for_copy(&self, bucket: &str, key: &str) -> AppResult<(ObjectMeta, PutOptions)> {
+        self.head_version("head_object", bucket, key, None).await
+    }
+
+    async fn copy_object_from(
+        &self,
+        src_bucket: &str,
+        src: &ObjectMeta,
+        props: &PutOptions,
+        dst_bucket: &str,
+        dst_key: &str,
+        ctx: &TransferCtx,
+    ) -> AppResult<()> {
+        let from = copy::CopyFrom { bucket: src_bucket, version_id: None, meta: src, props };
+        self.copy_known("copy_object", from, dst_bucket, dst_key, ctx).await
+    }
+
+    async fn read_object_part(&self, bucket: &str, key: &str, start: u64, len: u64, if_match: Option<&str>) -> AppResult<Vec<u8>> {
+        self.read_part(bucket, key, start, len, if_match).await
+    }
+
+    async fn create_multipart_upload(&self, bucket: &str, key: &str, opts: &PutOptions) -> AppResult<String> {
+        self.create_upload(bucket, key, opts, None, None).await
+    }
+
+    async fn upload_part_file(&self, bucket: &str, key: &str, upload_id: &str, part_number: i32, file: &std::path::Path) -> AppResult<String> {
+        self.put_part_file(bucket, key, upload_id, part_number, file).await
+    }
+
+    async fn complete_multipart_upload(
+        &self,
+        bucket: &str,
+        key: &str,
+        upload_id: &str,
+        parts: &[crate::transfer::CompletedPart],
+        if_none_match: bool,
+    ) -> AppResult<Option<String>> {
+        Ok(self.complete_checked(bucket, key, upload_id, parts, if_none_match).await?.etag)
     }
 
     async fn put_object_bytes(

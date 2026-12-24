@@ -18,6 +18,7 @@ import unfinisheduploads from "./unfinisheduploads.ts";
 import selection from "./selection.ts";
 import tags from "./tags.ts";
 import bulkdownloadjobs from "./bulkdownloadjobs.ts";
+import movecopy from "./movecopy.ts";
 
 export default {
   ...common,
@@ -40,4 +41,5 @@ export default {
   ...selection,
   ...tags,
   ...bulkdownloadjobs,
+  ...movecopy,
 };

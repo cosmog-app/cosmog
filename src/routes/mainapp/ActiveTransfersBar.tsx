@@ -16,8 +16,8 @@ export function ActiveTransfersBar() {
   // A folder job counts as one item, however many files it holds.
   const jobs = () => movingFolderJobs();
   const count = () => list().length + jobs().length + downloadOps.length + deleteOps.length;
-  // The Transfers page doesn't list deletes; with only deletes the bar has nowhere to go.
-  const navigable = () => list().length + jobs().length + downloadOps.length > 0;
+  // The Transfers page doesn't list deletes, moves or copies; with only those the bar has nowhere to go.
+  const navigable = () => list().length + jobs().length + downloadOps.filter((o) => !o.kind).length > 0;
 
   return (
     <Show when={count() > 0}>

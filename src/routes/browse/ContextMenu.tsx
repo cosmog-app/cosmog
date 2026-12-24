@@ -1,10 +1,10 @@
 import { Show } from "solid-js";
 import {
-  IconDownload, IconLink, IconTrash, IconEdit, IconEye,
+  IconCopy, IconDownload, IconLink, IconTrash, IconEdit, IconEye,
   IconPlus, IconDoc, IconUpload, IconChevronR, IconActivity, IconFolder, IconTag,
 } from "../../utils/icons";
 import { navigateToPrefix } from "../../state/app";
-import type { CachedObjectMeta } from "../../types";
+import type { CachedObjectMeta, ObjectSelection, MoveCopyOp } from "../../types";
 import { t } from "../../i18n";
 
 export type CtxMenu =
@@ -21,6 +21,7 @@ export function ContextMenu(props: {
   /** Desktop only. */
   onUploadFolderHere?: (prefix: string) => void;
   onDownloadFolder?: (sub: string) => void;
+  onMoveCopy?: (op: MoveCopyOp, source: ObjectSelection) => void;
   onDeleteFolder: (sub: string) => void;
   onPreview: (obj: CachedObjectMeta) => void;
   onDownload: (obj: CachedObjectMeta) => void;
@@ -36,6 +37,19 @@ export function ContextMenu(props: {
   const pane = () => m().kind === "pane" ? m() as { kind: "pane"; x: number; y: number; prefix: string } : null;
   const folder = () => m().kind === "folder" ? m() as { kind: "folder"; x: number; y: number; sub: string } : null;
   const file = () => m().kind === "file" ? m() as { kind: "file"; x: number; y: number; obj: CachedObjectMeta } : null;
+
+  const moveCopyItems = (source: () => ObjectSelection) => (
+    <Show when={props.onMoveCopy}>
+      {(fn) => (<>
+        <button class="context-item" onClick={() => { fn()("move", source()); props.onClose(); }}>
+          <span class="context-item-icon"><IconChevronR size={14} /></span> {t("moveCopy.entry.move")}
+        </button>
+        <button class="context-item" onClick={() => { fn()("copy", source()); props.onClose(); }}>
+          <span class="context-item-icon"><IconCopy size={14} /></span> {t("moveCopy.entry.copy")}
+        </button>
+      </>)}
+    </Show>
+  );
 
   return (
     <div class="context-menu" style={{ left: `${m().x}px`, top: `${m().y}px` }}
@@ -74,6 +88,7 @@ export function ContextMenu(props: {
               </button>
             )}
           </Show>
+          {moveCopyItems(() => ({ keys: [], prefixes: [f().sub] }))}
           <div class="context-sep" />
           <button class="context-item danger" onClick={() => { props.onDeleteFolder(f().sub); props.onClose(); }}>
             <span class="context-item-icon"><IconTrash size={14} /></span> {t("browse.ctx.deleteFolder")}
@@ -101,6 +116,7 @@ export function ContextMenu(props: {
           <button class="context-item" onClick={() => { props.onRename(f().obj); props.onClose(); }}>
             <span class="context-item-icon"><IconEdit size={14} /></span> {t("browse.ctx.renameMove")}
           </button>
+          {moveCopyItems(() => ({ keys: [f().obj.key], prefixes: [] }))}
           <button class="context-item" onClick={() => { props.onVersionHistory(f().obj); props.onClose(); }}>
             <span class="context-item-icon"><IconActivity size={14} /></span> {t("browse.ctx.versionHistory")}
           </button>

@@ -65,12 +65,15 @@ pub async fn encrypt_spec_for_bucket(
 
 pub fn stamp(opts: &mut PutOptions, spec: &EncryptSpec) {
     opts.encrypt = Some(spec.clone());
+    mark(&mut opts.user_metadata, &spec.recipient);
+}
+
+/// User metadata that says the body is encrypted for `recipient`.
+pub fn mark(md: &mut std::collections::HashMap<String, String>, recipient: &str) {
     // Format marker keeps future payload changes unambiguous.
-    opts.user_metadata.insert("cosmog-encrypted".into(), "1".into());
-    opts.user_metadata
-        .insert("cosmog-format".into(), crate::crypto::FORMAT_TAG.into());
-    opts.user_metadata
-        .insert("cosmog-recipient".into(), spec.recipient.clone());
+    md.insert("cosmog-encrypted".into(), "1".into());
+    md.insert("cosmog-format".into(), crate::crypto::FORMAT_TAG.into());
+    md.insert("cosmog-recipient".into(), recipient.into());
 }
 
 /// Per-origin subdir: on Android the main process sweeps only `user/` while the

@@ -21,7 +21,7 @@ import { toast, errMsg } from "../../state/toast";
 import { confirmDialog } from "../../state/confirm";
 import { confirmDestructive } from "../../state/settings";
 import { getPref, setPref } from "../../state/prefs";
-import type { BulkDownloadSource, CachedObjectMeta } from "../../types";
+import type { BulkDownloadSource, CachedObjectMeta, ObjectSelection, MoveCopyJob, MoveCopyOp } from "../../types";
 import { DownloadModal, UploadModal, NewFolderModal, RenameModal } from "./modals";
 import { NewFileModal } from "./NewFileModal";
 import { extOf } from "../../utils/fmt";
@@ -34,6 +34,7 @@ import { Toolbar } from "./Toolbar";
 import { IndexBar } from "./IndexBar";
 import { BulkBar } from "./BulkBar";
 import { BulkDownloadModal } from "./download/BulkDownloadModal";
+import { MoveCopyModal } from "./moveCopy/MoveCopyModal";
 import { SearchResultsPane } from "./SearchResultsPane";
 import { ContextMenu, type CtxMenu } from "./ContextMenu";
 import { ListView } from "./ListView";
@@ -264,6 +265,7 @@ export function ObjectBrowser(props: {
   const [editNewKey, setEditNewKey] = createSignal<string | null>(null);
   const [downloadTarget, setDownloadTarget] = createSignal<CachedObjectMeta | null>(null);
   const [bulkDownload, setBulkDownload] = createSignal<BulkDownloadSource | null>(null);
+  const [moveCopy, setMoveCopy] = createSignal<MoveCopyJob | null>(null);
   const [renameTarget, setRenameTarget] = createSignal<CachedObjectMeta | null>(null);
   const [tagsTarget, setTagsTarget] = createSignal<CachedObjectMeta | null>(null);
   const [versionTarget, setVersionTarget] = createSignal<CachedObjectMeta | null>(null);
@@ -296,6 +298,7 @@ export function ObjectBrowser(props: {
     if (previewTarget()) { setPreviewTarget(null); return true; }
     if (renameTarget()) { setRenameTarget(null); return true; }
     if (downloadTarget()) { setDownloadTarget(null); return true; }
+    if (moveCopy()) { setMoveCopy(null); return true; }
     if (bulkDownload()) { setBulkDownload(null); return true; }
     if (showNewFolder() !== null) { setShowNewFolder(null); return true; }
     if (showNewFile() !== null) { setShowNewFile(null); return true; }
@@ -385,6 +388,25 @@ export function ObjectBrowser(props: {
     headObject(accountId, bucket, key).catch(() => {
       if (sameTarget(accountId, bucket) && previewTarget()?.key === key) setPreviewTarget(null);
     });
+  }
+
+  const startMoveCopy = isTauri
+    ? (op: MoveCopyOp, source: ObjectSelection) => setMoveCopy({ op, source, src: { account_id: props.accountId, bucket: props.bucket } })
+    : undefined;
+
+  // The open preview may have been moved away or replaced; listings refresh through uploadsLanded.
+  function afterMoveCopy({ op, src, source }: MoveCopyJob) {
+    const seen = previewTarget();
+    if (seen) {
+      const still = () => previewTarget()?.key === seen.key && sameTarget(seen.account_id, seen.bucket);
+      headObject(seen.account_id, seen.bucket, seen.key).then(
+        (now) => { if (still() && now.etag !== seen.etag) setPreviewReload((n) => n + 1); },
+        () => { if (still()) setPreviewTarget(null); },
+      );
+    }
+    if (op === "move" && sameTarget(src.account_id, src.bucket)) {
+      setPendingFolders((prev) => prev.filter((f) => !source.prefixes.some((p) => f.startsWith(p))));
+    }
   }
 
   async function handleDelete(obj: CachedObjectMeta) {
@@ -503,7 +525,7 @@ export function ObjectBrowser(props: {
   // Keep the menu on-screen: a row-end kebab (or long-press near an edge) can
   // put the anchor point flush against the viewport border.
   function clampMenu(x: number, y: number): { x: number; y: number } {
-    const MENU_W = 210, MENU_H = 320, PAD = 8;
+    const MENU_W = 210, MENU_H = 420, PAD = 8;
     return {
       x: Math.max(PAD, Math.min(x, window.innerWidth - MENU_W - PAD)),
       y: Math.max(PAD, Math.min(y, window.innerHeight - MENU_H - PAD)),
@@ -612,6 +634,7 @@ export function ObjectBrowser(props: {
           count={selection.count()}
           onClear={selection.clear}
           onDownload={isTauri ? () => setBulkDownload(downloadSource(selection.get())) : undefined}
+          onMoveCopy={startMoveCopy && ((op) => startMoveCopy(op, selection.get()))}
           onDelete={handleBulkDelete}
         />
       </Show>
@@ -749,6 +772,7 @@ export function ObjectBrowser(props: {
             onUploadHere={(sub) => setShowUpload(sub)}
             onUploadFolderHere={uploadFolder}
             onDownloadFolder={isTauri ? (sub) => setBulkDownload({ kind: "folder", prefix: sub }) : undefined}
+            onMoveCopy={startMoveCopy}
             onDeleteFolder={handleDeleteFolder}
             onPreview={(obj) => setPreviewTarget(obj)}
             onDownload={(obj) => setDownloadTarget(obj)}
@@ -772,6 +796,12 @@ export function ObjectBrowser(props: {
                                         defaultDir={props.defaultDownloadDir}
                                         onStarted={() => { if (source.kind !== "folder") selection.clear(); }}
                                         onClose={() => setBulkDownload(null)} />}
+      </Show>
+
+      <Show when={moveCopy()} keyed>
+        {(job) => <MoveCopyModal job={job} prefix={props.prefix} onEnded={afterMoveCopy}
+                                 onStarted={selection.clear}
+                                 onClose={() => setMoveCopy(null)} />}
       </Show>
 
       <Show when={showUpload() !== false}>

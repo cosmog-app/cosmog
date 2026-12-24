@@ -1,7 +1,7 @@
 //! Logs every operation to the `request_logs` table via fire-and-forget inserts (caller latency unaffected).
 //! `list_objects` is deduped per (bucket, prefix) with a 10s cooldown; internal probes/UI polling aren't logged.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,7 @@ use crate::store::{
     ObjectMeta, ObjectPreview, ObjectStore, ObjectTag, ObjectVersion, PendingMultipartUpload,
     PutOptions,
 };
-use crate::transfer::{DownloadResult, TransferCtx, UploadResult};
+use crate::transfer::{CompletedPart, DownloadResult, TransferCtx, UploadResult};
 
 const LIST_OBJECTS_LOG_COOLDOWN: Duration = Duration::from_secs(10);
 
@@ -455,6 +455,76 @@ impl ObjectStore for LoggingStore {
                 "dst_bucket": dst_bucket, "dst_key": dst_key,
             // bucket/key = destination (matches request_url); source is in params.
             })), None, Some(dst_bucket), Some(dst_key),
+            start, r.is_ok(), r.as_ref().err());
+        r
+    }
+
+    async fn copy_object_from(
+        &self, src_bucket: &str, src: &ObjectMeta, props: &PutOptions, dst_bucket: &str, dst_key: &str, ctx: &TransferCtx,
+    ) -> AppResult<()> {
+        let start = Instant::now();
+        let r = self.inner.copy_object_from(src_bucket, src, props, dst_bucket, dst_key, ctx).await;
+        self.record("copy_object", "PUT",
+            self.build_url(Some(dst_bucket), Some(dst_key), None),
+            Some(json!({
+                "copy_source": format!("{src_bucket}/{}", src.key),
+                "src_bucket": src_bucket, "src_key": src.key,
+                "dst_bucket": dst_bucket, "dst_key": dst_key,
+            })), None, Some(dst_bucket), Some(dst_key),
+            start, r.is_ok(), r.as_ref().err());
+        r
+    }
+
+    async fn head_for_copy(&self, bucket: &str, key: &str) -> AppResult<(ObjectMeta, PutOptions)> {
+        let start = Instant::now();
+        let r = self.inner.head_for_copy(bucket, key).await;
+        let meta = r.as_ref().ok().map(|(m, _)| json!({ "size": m.size, "content_type": m.content_type, "etag": m.etag }));
+        self.record("head_object", "HEAD", self.build_url(Some(bucket), Some(key), None),
+            None, meta, Some(bucket), Some(key), start, r.is_ok(), r.as_ref().err());
+        r
+    }
+
+    // A streamed copy is one GET and one PUT in the log, not one line per part: the first range
+    // and the final commit, plus any step that failed.
+    async fn read_object_part(&self, bucket: &str, key: &str, offset: u64, len: u64, if_match: Option<&str>) -> AppResult<Vec<u8>> {
+        let start = Instant::now();
+        let r = self.inner.read_object_part(bucket, key, offset, len, if_match).await;
+        if offset == 0 || r.is_err() {
+            self.record("get_object", "GET", self.build_url(Some(bucket), Some(key), None),
+                Some(json!({ "range": format!("bytes={offset}-{}", offset + len.max(1) - 1) })), None,
+                Some(bucket), Some(key), start, r.is_ok(), r.as_ref().err());
+        }
+        r
+    }
+
+    async fn create_multipart_upload(&self, bucket: &str, key: &str, opts: &PutOptions) -> AppResult<String> {
+        let start = Instant::now();
+        let r = self.inner.create_multipart_upload(bucket, key, opts).await;
+        if r.is_err() {
+            self.record("put_object", "POST", self.build_url(Some(bucket), Some(key), Some("uploads")),
+                Some(json!({ "content_type": opts.content_type })), None, Some(bucket), Some(key),
+                start, false, r.as_ref().err());
+        }
+        r
+    }
+
+    async fn upload_part_file(&self, bucket: &str, key: &str, upload_id: &str, part_number: i32, file: &Path) -> AppResult<String> {
+        let start = Instant::now();
+        let r = self.inner.upload_part_file(bucket, key, upload_id, part_number, file).await;
+        if r.is_err() {
+            self.record("put_object", "PUT", self.build_url(Some(bucket), Some(key), Some(&format!("uploadId={upload_id}"))),
+                Some(json!({ "upload_id": upload_id, "part_number": part_number })), None, Some(bucket), Some(key),
+                start, false, r.as_ref().err());
+        }
+        r
+    }
+
+    async fn complete_multipart_upload(&self, bucket: &str, key: &str, upload_id: &str, parts: &[CompletedPart], if_none_match: bool) -> AppResult<Option<String>> {
+        let start = Instant::now();
+        let r = self.inner.complete_multipart_upload(bucket, key, upload_id, parts, if_none_match).await;
+        self.record("put_object", "POST",
+            self.build_url(Some(bucket), Some(key), Some(&format!("uploadId={upload_id}"))),
+            Some(json!({ "upload_id": upload_id, "parts": parts.len() })), None, Some(bucket), Some(key),
             start, r.is_ok(), r.as_ref().err());
         r
     }

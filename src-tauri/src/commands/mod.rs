@@ -13,6 +13,7 @@ pub mod folder_upload;
 pub mod logs;
 #[cfg(not(target_os = "android"))]
 pub mod mcp;
+pub mod move_copy;
 pub mod night_watcher;
 pub mod objects;
 pub mod plugin_docs;

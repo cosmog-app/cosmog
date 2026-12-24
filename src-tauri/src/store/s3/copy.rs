@@ -1,8 +1,13 @@
-use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart, StorageClass};
 use futures::stream::{self, StreamExt, TryStreamExt};
 
+use super::util::canceled;
 use super::{classify_aws, S3Store};
 use crate::error::{AppError, AppResult};
+use crate::store::{ObjectMeta, PutOptions};
+use crate::transfer::{TransferCtx, TransferEvent};
 
 // CopyObject's hard limit.
 const SINGLE_COPY_MAX: i64 = 5 * 1024 * 1024 * 1024;
@@ -23,8 +28,23 @@ fn copy_source(bucket: &str, key: &str, version_id: Option<&str>) -> String {
     }
 }
 
-fn part_ranges(size: i64) -> Vec<(i32, i64, i64)> {
-    let part_size = MIN_PART.max((size + MAX_PARTS - 1) / MAX_PARTS);
+/// A source object whose HEAD is already known.
+pub(super) struct CopyFrom<'a> {
+    pub bucket: &'a str,
+    pub version_id: Option<&'a str>,
+    pub meta: &'a ObjectMeta,
+    pub props: &'a PutOptions,
+}
+
+impl CopyFrom<'_> {
+    /// None for STANDARD, which `ObjectMeta` fills in when the provider sent no class.
+    fn storage_class(&self) -> Option<StorageClass> {
+        self.meta.storage_class.as_deref().filter(|c| *c != "STANDARD").map(StorageClass::from)
+    }
+}
+
+fn part_ranges(size: i64, min_part: i64) -> Vec<(i32, i64, i64)> {
+    let part_size = min_part.max((size + MAX_PARTS - 1) / MAX_PARTS);
     let mut out = Vec::new();
     let mut start = 0;
     let mut n = 1;
@@ -57,6 +77,42 @@ impl S3Store {
         (!enc.is_empty()).then(|| enc.join("&"))
     }
 
+    /// HEAD of one version, split into the object's facts and the options that recreate it.
+    pub(super) async fn head_version(&self, ctx: &str, bucket: &str, key: &str, version_id: Option<&str>) -> AppResult<(ObjectMeta, PutOptions)> {
+        let head = self
+            .client
+            .head_object()
+            .bucket(bucket)
+            .key(key)
+            .set_version_id(version_id.map(str::to_string))
+            .send()
+            .await
+            .map_err(|e| classify_aws(ctx, e))?;
+        // SDK already strips the `x-amz-meta-` prefix from metadata keys.
+        let user_metadata = head.metadata().cloned().unwrap_or_default();
+        let props = PutOptions {
+            content_type: head.content_type().map(str::to_string),
+            cache_control: head.cache_control().map(str::to_string),
+            content_disposition: head.content_disposition().map(str::to_string),
+            content_encoding: head.content_encoding().map(str::to_string),
+            content_language: head.content_language().map(str::to_string),
+            user_metadata: user_metadata.clone(),
+            ..Default::default()
+        };
+        let meta = ObjectMeta {
+            key: key.to_string(),
+            size: head.content_length().unwrap_or_default(),
+            etag: head.e_tag().map(str::to_string),
+            last_modified: head.last_modified().map(|d| d.secs()),
+            // S3 omits the header for STANDARD objects.
+            storage_class: Some(head.storage_class().map_or("STANDARD", |s| s.as_str()).to_string()),
+            content_type: props.content_type.clone(),
+            version_id: head.version_id().map(str::to_string),
+            user_metadata,
+        };
+        Ok((meta, props))
+    }
+
     pub(super) async fn server_copy(
         &self,
         ctx: &str,
@@ -66,63 +122,53 @@ impl S3Store {
         dst_bucket: &str,
         dst_key: &str,
     ) -> AppResult<()> {
-        let source = copy_source(src_bucket, src_key, version_id);
-        let head = self
-            .client
-            .head_object()
-            .bucket(src_bucket)
-            .key(src_key)
-            .set_version_id(version_id.map(str::to_string))
-            .send()
-            .await
-            .map_err(|e| classify_aws(ctx, e))?;
-        let size = head.content_length().unwrap_or(0);
+        let (meta, props) = self.head_version(ctx, src_bucket, src_key, version_id).await?;
+        let from = CopyFrom { bucket: src_bucket, version_id, meta: &meta, props: &props };
+        self.copy_known(ctx, from, dst_bucket, dst_key, &TransferCtx::new(ctx)).await
+    }
 
-        if size <= SINGLE_COPY_MAX {
-            // CopyObject falls back to the bucket's default class. Another bucket may not offer
-            // the source's class, so only a rename or restore in place carries it over.
-            let class = head.storage_class().filter(|_| src_bucket == dst_bucket).cloned();
-            self.client
-                .copy_object()
-                .copy_source(source)
-                .bucket(dst_bucket)
-                .key(dst_key)
-                .set_storage_class(class)
-                .send()
-                .await
-                .map_err(|e| classify_aws(ctx, e))?;
-            return Ok(());
+    pub(super) async fn copy_known(
+        &self,
+        ctx: &str,
+        from: CopyFrom<'_>,
+        dst_bucket: &str,
+        dst_key: &str,
+        tctx: &TransferCtx,
+    ) -> AppResult<()> {
+        let size = from.meta.size;
+        if size > SINGLE_COPY_MAX {
+            return self.multipart_copy(ctx, from, dst_bucket, dst_key, part_ranges(size, MIN_PART), tctx).await;
         }
-
-        // Multipart copy does not carry metadata or tags over; replay them (tags best-effort).
-        let tagging = self.tagging_header(src_bucket, src_key, version_id).await;
-        let live = crate::store::live_uploads::register(dst_bucket, dst_key);
-        let created = self
-            .client
-            .create_multipart_upload()
+        // CopyObject falls back to the bucket's default class. Another bucket may not offer
+        // the source's class, so only a rename or restore in place carries it over.
+        let class = from.storage_class().filter(|_| from.bucket == dst_bucket);
+        self.client
+            .copy_object()
+            .copy_source(copy_source(from.bucket, &from.meta.key, from.version_id))
             .bucket(dst_bucket)
             .key(dst_key)
-            .set_content_type(head.content_type().map(str::to_string))
-            .set_cache_control(head.cache_control().map(str::to_string))
-            .set_content_disposition(head.content_disposition().map(str::to_string))
-            .set_content_encoding(head.content_encoding().map(str::to_string))
-            .set_content_language(head.content_language().map(str::to_string))
-            .set_metadata(head.metadata().cloned())
-            .set_storage_class(head.storage_class().cloned())
-            .set_tagging(tagging)
+            .set_storage_class(class)
             .send()
             .await
             .map_err(|e| classify_aws(ctx, e))?;
-        let upload_id = created
-            .upload_id()
-            .ok_or_else(|| AppError::S3(format!("{ctx}: no upload id")))?
-            .to_string();
-        live.set_id(&upload_id);
+        Ok(())
+    }
 
-        let etag = head.e_tag().map(str::to_string);
-        let result = self
-            .copy_parts(ctx, &source, etag.as_deref(), size, dst_bucket, dst_key, &upload_id)
-            .await;
+    async fn multipart_copy(
+        &self,
+        ctx: &str,
+        from: CopyFrom<'_>,
+        dst_bucket: &str,
+        dst_key: &str,
+        ranges: Vec<(i32, i64, i64)>,
+        tctx: &TransferCtx,
+    ) -> AppResult<()> {
+        // Multipart copy does not carry metadata or tags over; replay them (tags best-effort).
+        let tagging = self.tagging_header(from.bucket, &from.meta.key, from.version_id).await;
+        let live = crate::store::live_uploads::register(dst_bucket, dst_key);
+        let upload_id = self.create_upload(dst_bucket, dst_key, from.props, from.storage_class(), tagging).await?;
+        live.set_id(&upload_id);
+        let result = self.copy_parts(ctx, &from, ranges, dst_bucket, dst_key, &upload_id, tctx).await;
         if result.is_err() {
             // Don't leave billable orphan parts behind.
             let _ = self
@@ -141,14 +187,16 @@ impl S3Store {
     async fn copy_parts(
         &self,
         ctx: &str,
-        source: &str,
-        src_etag: Option<&str>,
-        size: i64,
+        from: &CopyFrom<'_>,
+        ranges: Vec<(i32, i64, i64)>,
         dst_bucket: &str,
         dst_key: &str,
         upload_id: &str,
+        tctx: &TransferCtx,
     ) -> AppResult<()> {
-        let mut parts: Vec<CompletedPart> = stream::iter(part_ranges(size))
+        let source = &copy_source(from.bucket, &from.meta.key, from.version_id);
+        let copied = &AtomicU64::new(0);
+        let work = stream::iter(ranges)
             .map(|(n, start, end)| async move {
                 // if-match pins every part to the same source bytes.
                 let resp = self
@@ -160,7 +208,7 @@ impl S3Store {
                     .part_number(n)
                     .copy_source(source)
                     .copy_source_range(format!("bytes={start}-{end}"))
-                    .set_copy_source_if_match(src_etag.map(str::to_string))
+                    .set_copy_source_if_match(from.meta.etag.clone())
                     .send()
                     .await
                     .map_err(|e| classify_aws(ctx, e))?;
@@ -168,11 +216,20 @@ impl S3Store {
                     .copy_part_result()
                     .and_then(|r| r.e_tag())
                     .ok_or_else(|| AppError::S3(format!("{ctx}: part {n} returned no etag")))?;
+                let len = (end - start + 1) as u64;
+                tctx.progress.emit(TransferEvent::Progress {
+                    transfer_id: tctx.transfer_id.clone(),
+                    bytes_done: copied.fetch_add(len, Ordering::Relaxed) + len,
+                    bytes_total: Some(from.meta.size as u64),
+                });
                 Ok::<_, AppError>(CompletedPart::builder().part_number(n).e_tag(etag).build())
             })
             .buffer_unordered(PART_CONCURRENCY)
-            .try_collect()
-            .await?;
+            .try_collect::<Vec<CompletedPart>>();
+        let mut parts = tokio::select! {
+            _ = tctx.cancel.cancelled() => return Err(canceled(&tctx.transfer_id)),
+            r = work => r?,
+        };
         parts.sort_by_key(|p| p.part_number());
 
         self.client
@@ -191,11 +248,12 @@ impl S3Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::ObjectStore;
 
     #[test]
     fn part_ranges_cover_size_contiguously() {
         let size = 6 * 1024 * 1024 * 1024 + 7;
-        let r = part_ranges(size);
+        let r = part_ranges(size, MIN_PART);
         assert_eq!(r.first().map(|p| (p.0, p.1)), Some((1, 0)));
         assert_eq!(r.last().map(|p| p.2), Some(size - 1));
         for w in r.windows(2) {
@@ -207,7 +265,7 @@ mod tests {
     #[test]
     fn part_ranges_stay_under_part_cap_for_5tb() {
         let size: i64 = 5 * 1024 * 1024 * 1024 * 1024;
-        assert!(part_ranges(size).len() as i64 <= MAX_PARTS);
+        assert!(part_ranges(size, MIN_PART).len() as i64 <= MAX_PARTS);
     }
 
     #[test]
@@ -215,5 +273,66 @@ mod tests {
         assert_eq!(copy_source("b", "a b/c.txt", None), "b/a%20b/c.txt");
         assert_eq!(copy_source("b", "k", Some("v1")), "b/k?versionId=v1");
         assert_eq!(copy_source("b", "a+b/\u{e9}", Some("x+y=")), "b/a%2Bb/%C3%A9?versionId=x%2By%3D");
+    }
+
+    async fn minio() -> Option<S3Store> {
+        let endpoint = std::env::var("MINIO_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into());
+        let store = S3Store::new(crate::store::s3::S3Config {
+            region: "us-east-1".into(),
+            endpoint: Some(endpoint),
+            access_key_id: "cosmogtest".into(),
+            secret_access_key: "cosmogtest123".into(),
+            addressing_style: "path".into(),
+        })
+        .await
+        .unwrap();
+        match store.list_buckets().await {
+            Ok(_) => Some(store),
+            Err(e) => {
+                assert!(std::env::var("REQUIRE_MINIO").is_err(), "MinIO required: {e}");
+                None
+            }
+        }
+    }
+
+    // The over 5 GB path, with small parts so it can run here.
+    #[tokio::test]
+    async fn multipart_copy_keeps_content_and_headers_and_a_cancel_leaves_nothing() {
+        let Some(s) = minio().await else { return };
+        let bucket = format!("cosmog-mpcopy-{}", uuid::Uuid::new_v4().simple());
+        s.create_bucket(&bucket, None).await.unwrap();
+        let data: Vec<u8> = (0..11 * 1024 * 1024u32).map(|i| (i / 7) as u8).collect();
+        let md = [("owner".to_string(), "me".to_string())].into();
+        s.put_object_bytes(&bucket, "src", "image/x-test", data.clone(), md).await.unwrap();
+        let (meta, props) = s.head_for_copy(&bucket, "src").await.unwrap();
+        let from = || CopyFrom { bucket: &bucket, version_id: None, meta: &meta, props: &props };
+        let ranges = part_ranges(meta.size, 5 * 1024 * 1024);
+        assert_eq!(ranges.len(), 3);
+
+        let ctx = TransferCtx::new("t");
+        ctx.cancel.cancel();
+        let r = s.multipart_copy("t", from(), &bucket, "canceled", ranges.clone(), &ctx).await;
+        assert!(matches!(r, Err(AppError::Canceled(_))), "{r:?}");
+        assert!(s.head_object(&bucket, "canceled").await.unwrap_err().is_not_found());
+        assert!(s.list_multipart_uploads(&bucket, Some("canceled"), None).await.unwrap().0.is_empty());
+
+        let seen = std::sync::Arc::new(AtomicU64::new(0));
+        let max = seen.clone();
+        let ctx = TransferCtx::new("t").with_progress(crate::transfer::ProgressSink::from_fn(move |e| {
+            if let TransferEvent::Progress { bytes_done, .. } = e {
+                max.fetch_max(bytes_done, Ordering::SeqCst);
+            }
+        }));
+        s.multipart_copy("t", from(), &bucket, "dst", ranges, &ctx).await.unwrap();
+        assert_eq!(seen.load(Ordering::SeqCst), data.len() as u64);
+        assert_eq!(s.read_object_full(&bucket, "dst", u64::MAX).await.unwrap(), data);
+        let got = s.head_object(&bucket, "dst").await.unwrap();
+        assert_eq!(got.content_type.as_deref(), Some("image/x-test"));
+        assert_eq!(got.user_metadata.get("owner").map(String::as_str), Some("me"));
+
+        for k in ["src", "dst"] {
+            s.delete_object(&bucket, k).await.unwrap();
+        }
+        s.delete_bucket(&bucket).await.unwrap();
     }
 }

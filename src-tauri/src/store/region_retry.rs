@@ -1,7 +1,7 @@
 //! [`ObjectStore`] wrapper recovering from S3 `PermanentRedirect` (301): probes the bucket's real region
 //! via `GetBucketLocation`, caches a regional client, retries once. AWS-only; not for custom endpoints.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -15,7 +15,7 @@ use crate::store::{
     ObjectMeta, ObjectPreview, ObjectStore, ObjectTag, ObjectVersion, PendingMultipartUpload,
     PutOptions,
 };
-use crate::transfer::{DownloadResult, TransferCtx, UploadResult};
+use crate::transfer::{CompletedPart, DownloadResult, TransferCtx, UploadResult};
 
 pub struct RegionRetryStore {
     default: Arc<dyn ObjectStore>,
@@ -223,6 +223,38 @@ impl ObjectStore for RegionRetryStore {
             self, dst_bucket, s,
             s.copy_object(src_bucket, src_key, dst_bucket, dst_key).await
         )
+    }
+
+    async fn head_for_copy(&self, bucket: &str, key: &str) -> AppResult<(ObjectMeta, PutOptions)> {
+        with_retry!(self, bucket, s, s.head_for_copy(bucket, key).await)
+    }
+
+    async fn copy_object_from(
+        &self,
+        src_bucket: &str,
+        src: &ObjectMeta,
+        props: &PutOptions,
+        dst_bucket: &str,
+        dst_key: &str,
+        ctx: &TransferCtx,
+    ) -> AppResult<()> {
+        with_retry!(self, dst_bucket, s, s.copy_object_from(src_bucket, src, props, dst_bucket, dst_key, ctx).await)
+    }
+
+    async fn read_object_part(&self, bucket: &str, key: &str, start: u64, len: u64, if_match: Option<&str>) -> AppResult<Vec<u8>> {
+        with_retry!(self, bucket, s, s.read_object_part(bucket, key, start, len, if_match).await)
+    }
+
+    async fn create_multipart_upload(&self, bucket: &str, key: &str, opts: &PutOptions) -> AppResult<String> {
+        with_retry!(self, bucket, s, s.create_multipart_upload(bucket, key, opts).await)
+    }
+
+    async fn upload_part_file(&self, bucket: &str, key: &str, upload_id: &str, part_number: i32, file: &Path) -> AppResult<String> {
+        with_retry!(self, bucket, s, s.upload_part_file(bucket, key, upload_id, part_number, file).await)
+    }
+
+    async fn complete_multipart_upload(&self, bucket: &str, key: &str, upload_id: &str, parts: &[CompletedPart], if_none_match: bool) -> AppResult<Option<String>> {
+        with_retry!(self, bucket, s, s.complete_multipart_upload(bucket, key, upload_id, parts, if_none_match).await)
     }
 
     async fn put_object_acl(&self, bucket: &str, key: &str, acl: CannedAcl) -> AppResult<()> {

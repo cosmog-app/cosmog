@@ -105,6 +105,36 @@ impl S3Store {
         })
     }
 
+    pub(super) async fn read_part(&self, bucket: &str, key: &str, start: u64, len: u64, if_match: Option<&str>) -> AppResult<Vec<u8>> {
+        let mut resp = self
+            .client
+            .get_object()
+            .bucket(bucket)
+            .key(key)
+            .range(format!("bytes={start}-{}", start + len.max(1) - 1))
+            .set_if_match(if_match.map(super::quoted_etag))
+            .send()
+            .await
+            .map_err(|e| classify_aws("get_object part", e))?;
+        // Some providers ignore If-Match, or Range.
+        if if_match.is_some_and(|want| resp.e_tag().is_some_and(|got| !etag_eq(got, want))) {
+            return Err(AppError::Conflict(format!("{key}: changed while it was read")));
+        }
+        if !resp.content_range().is_some_and(|r| r.starts_with(&format!("bytes {start}-"))) && start > 0 {
+            return Err(AppError::Unsupported("server ignored the Range header".into()));
+        }
+        let mut out = Vec::with_capacity(len as usize);
+        while (out.len() as u64) < len {
+            let Some(chunk) = resp.body.try_next().await.map_err(|e| s3_err("get_object part body", e))? else { break };
+            let room = len as usize - out.len();
+            out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        }
+        if out.len() as u64 != len {
+            return Err(AppError::S3(format!("get_object part at {start}: {} of {len} bytes", out.len())));
+        }
+        Ok(out)
+    }
+
     pub(super) async fn download(
         &self,
         bucket: &str,

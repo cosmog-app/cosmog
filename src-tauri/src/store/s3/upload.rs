@@ -78,6 +78,7 @@ impl S3Store {
             .set_cache_control(opts.cache_control.clone())
             .set_content_disposition(opts.content_disposition.clone())
             .set_content_encoding(opts.content_encoding.clone())
+            .set_content_language(opts.content_language.clone())
             .set_if_match(opts.if_match.clone());
         for (k, v) in &opts.user_metadata {
             req = req.metadata(k, v);
@@ -258,21 +259,7 @@ impl S3Store {
         }
 
         collected.sort_by_key(|p| p.part_number);
-        let cond = opts.if_none_match.is_some();
-        let result = if cond && self.inm_unsupported.load(Ordering::Relaxed) {
-            crate::store::ensure_absent(self, bucket, key).await?;
-            self.complete_multipart(bucket, key, &upload_id, &collected, false).await?
-        } else {
-            match self.complete_multipart(bucket, key, &upload_id, &collected, cond).await {
-                // Rejected header leaves the upload open: check by HEAD, then complete plainly.
-                Err(AppError::Unsupported(_)) if cond => {
-                    self.inm_unsupported.store(true, Ordering::Relaxed);
-                    crate::store::ensure_absent(self, bucket, key).await?;
-                    self.complete_multipart(bucket, key, &upload_id, &collected, false).await?
-                }
-                r => r?,
-            }
-        };
+        let result = self.complete_checked(bucket, key, &upload_id, &collected, opts.if_none_match.is_some()).await?;
 
         ctx.progress.emit(TransferEvent::Done {
             transfer_id: ctx.transfer_id.clone(),
@@ -323,6 +310,18 @@ impl S3Store {
             }
         }
 
+        let id = self.create_upload(bucket, key, opts, None, None).await?;
+        Ok((id, Vec::new(), fresh_part_size))
+    }
+
+    pub(super) async fn create_upload(
+        &self,
+        bucket: &str,
+        key: &str,
+        opts: &PutOptions,
+        class: Option<aws_sdk_s3::types::StorageClass>,
+        tagging: Option<String>,
+    ) -> AppResult<String> {
         let mut req = self.client.create_multipart_upload().bucket(bucket).key(key);
         if let Some(ct) = &opts.content_type {
             req = req.content_type(ct);
@@ -336,6 +335,10 @@ impl S3Store {
         if let Some(ce) = &opts.content_encoding {
             req = req.content_encoding(ce);
         }
+        req = req
+            .set_content_language(opts.content_language.clone())
+            .set_storage_class(class)
+            .set_tagging(tagging);
         for (k, v) in &opts.user_metadata {
             req = req.metadata(k, v);
         }
@@ -366,11 +369,42 @@ impl S3Store {
             .send()
             .await
             .map_err(|e| classify_aws("create_multipart_upload", e))?;
-        let id = resp
+        Ok(resp
             .upload_id()
             .ok_or_else(|| AppError::S3("multipart: no upload id".into()))?
-            .to_string();
-        Ok((id, Vec::new(), fresh_part_size))
+            .to_string())
+    }
+
+    pub(super) async fn put_part_file(&self, bucket: &str, key: &str, upload_id: &str, part_number: i32, file: &Path) -> AppResult<String> {
+        let resp = self
+            .client
+            .upload_part()
+            .bucket(bucket)
+            .key(key)
+            .upload_id(upload_id)
+            .part_number(part_number)
+            .body(source_body(file, None, None).await?)
+            .send()
+            .await
+            .map_err(|e| classify_aws("upload_part", e))?;
+        Ok(resp.e_tag().ok_or_else(|| AppError::S3("upload_part: no etag".into()))?.to_string())
+    }
+
+    /// Complete with If-None-Match honored natively, or emulated with HEAD.
+    pub(super) async fn complete_checked(&self, bucket: &str, key: &str, upload_id: &str, parts: &[SavedPart], cond: bool) -> AppResult<UploadResult> {
+        if cond && self.inm_unsupported.load(Ordering::Relaxed) {
+            crate::store::ensure_absent(self, bucket, key).await?;
+            return self.complete_multipart(bucket, key, upload_id, parts, false).await;
+        }
+        match self.complete_multipart(bucket, key, upload_id, parts, cond).await {
+            // Rejected header leaves the upload open: check by HEAD, then complete plainly.
+            Err(AppError::Unsupported(_)) if cond => {
+                self.inm_unsupported.store(true, Ordering::Relaxed);
+                crate::store::ensure_absent(self, bucket, key).await?;
+                self.complete_multipart(bucket, key, upload_id, parts, false).await
+            }
+            r => r,
+        }
     }
 
     /// Every uploaded part of `upload_id` as (part, size), following ListParts pagination.

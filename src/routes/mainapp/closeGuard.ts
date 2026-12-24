@@ -3,7 +3,7 @@ import { appCloseQuits } from "../../api/folderUpload";
 import { appQuitAck, appSetQuitGuard } from "../../api/plugins";
 import { nwQuitBackground } from "../../api/nightWatcher";
 import { movingFolderJobs } from "../../state/folderJobs";
-import { activeDownloadOps } from "../../state/downloadOps";
+import { activeDownloadOps, activeMoveCopyOps } from "../../state/downloadOps";
 import { closeDocForQuit, openDoc } from "../../state/plugins";
 import { confirmDialog } from "../../state/confirm";
 import { isDesktopShell } from "../../utils/platform";
@@ -14,11 +14,11 @@ const getWin = async () => (await import("@tauri-apps/api/window")).getCurrentWi
 // Tauri's unlisten returns a promise despite its `() => void` type.
 const release = (fn: () => unknown) => { void Promise.resolve().then(fn).catch(() => {}); };
 
-// While a folder job moves, a bulk download runs or a plugin document is open, a close that really quits asks first.
+// While a folder job moves, a bulk download, move or copy runs or a plugin document is open, a close that really quits asks first.
 // The listener always preventDefaults (Tauri's JS default would destroy the window, even in tray
 // mode); to close it unlistens and re-issues close(), so Rust's own CloseRequested handling decides.
 // An open document is checked at close time, since its dirty flag may lag the content.
-const needed = () => movingFolderJobs().length > 0 || activeDownloadOps().length > 0 || openDoc() !== null;
+const needed = () => movingFolderJobs().length > 0 || activeDownloadOps().length > 0 || activeMoveCopyOps().length > 0 || openDoc() !== null;
 
 export function useCloseGuard() {
   if (!isDesktopShell) return;
@@ -51,6 +51,16 @@ export function useCloseGuard() {
       const ok = await confirmDialog({
         title: t("bulkDownload.close.title"),
         body: t("bulkDownload.close.body"),
+        confirmLabel: t("folderUpload.close.confirm"),
+        cancelLabel: t("folderUpload.close.keep"),
+        danger: true,
+      }).catch(() => false);
+      if (ok !== true) return false;
+    }
+    if (activeMoveCopyOps().length > 0) {
+      const ok = await confirmDialog({
+        title: t("moveCopy.close.title"),
+        body: t("moveCopy.close.body"),
         confirmLabel: t("folderUpload.close.confirm"),
         cancelLabel: t("folderUpload.close.keep"),
         danger: true,

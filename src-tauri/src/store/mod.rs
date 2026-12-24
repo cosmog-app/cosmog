@@ -9,13 +9,13 @@ pub mod s3;
 #[cfg(target_os = "android")]
 pub mod android_tls;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
-use crate::transfer::{DownloadResult, TransferCtx, UploadResult};
+use crate::transfer::{CompletedPart, DownloadResult, TransferCtx, UploadResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bucket {
@@ -87,6 +87,8 @@ pub struct PutOptions {
     pub cache_control: Option<String>,
     pub content_disposition: Option<String>,
     pub content_encoding: Option<String>,
+    #[serde(default)]
+    pub content_language: Option<String>,
     /// Sent as `x-amz-meta-<key>`; do NOT include the prefix in keys here.
     #[serde(default)]
     pub user_metadata: std::collections::HashMap<String, String>,
@@ -267,6 +269,47 @@ pub trait ObjectStore: Send + Sync {
         dst_bucket: &str,
         dst_key: &str,
     ) -> AppResult<()>;
+    /// HEAD plus the options that recreate the object elsewhere (headers and user metadata).
+    async fn head_for_copy(&self, bucket: &str, key: &str) -> AppResult<(ObjectMeta, PutOptions)> {
+        let meta = self.head_object(bucket, key).await?;
+        let opts = PutOptions {
+            content_type: meta.content_type.clone(),
+            user_metadata: meta.user_metadata.clone(),
+            ..Default::default()
+        };
+        Ok((meta, opts))
+    }
+    /// [`Self::copy_object`] of an object already described by `head_for_copy`: no second HEAD, and
+    /// a multi-part copy reports progress and stops (cleanly) on `ctx.cancel`.
+    async fn copy_object_from(
+        &self,
+        src_bucket: &str,
+        src: &ObjectMeta,
+        _props: &PutOptions,
+        dst_bucket: &str,
+        dst_key: &str,
+        _ctx: &TransferCtx,
+    ) -> AppResult<()> {
+        self.copy_object(src_bucket, &src.key, dst_bucket, dst_key).await
+    }
+    /// Exactly `len` bytes from `start`; `Conflict` when the object no longer has the etag `if_match`.
+    async fn read_object_part(&self, _bucket: &str, _key: &str, _start: u64, _len: u64, _if_match: Option<&str>) -> AppResult<Vec<u8>> {
+        Err(AppError::Unsupported("read_object_part".into()))
+    }
+
+    /// Multipart steps for a body produced on the fly; the caller aborts on failure.
+    async fn create_multipart_upload(&self, _bucket: &str, _key: &str, _opts: &PutOptions) -> AppResult<String> {
+        Err(AppError::Unsupported("create_multipart_upload".into()))
+    }
+    /// Uploads a whole local file as one part; returns its etag.
+    async fn upload_part_file(&self, _bucket: &str, _key: &str, _upload_id: &str, _part_number: i32, _file: &Path) -> AppResult<String> {
+        Err(AppError::Unsupported("upload_part_file".into()))
+    }
+    /// `parts` in order. With `if_none_match`, `Conflict` when the key already exists.
+    async fn complete_multipart_upload(&self, _bucket: &str, _key: &str, _upload_id: &str, _parts: &[CompletedPart], _if_none_match: bool) -> AppResult<Option<String>> {
+        Err(AppError::Unsupported("complete_multipart_upload".into()))
+    }
+
     async fn put_object_acl(&self, bucket: &str, key: &str, acl: CannedAcl) -> AppResult<()>;
 
     async fn presign_get(&self, bucket: &str, key: &str, expires_secs: u64) -> AppResult<String>;

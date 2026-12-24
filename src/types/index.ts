@@ -137,6 +137,28 @@ export interface BulkDownloadJob extends BulkDownloadProgress {
   created_at: number;
 }
 
+export interface BucketRef { account_id: string; bucket: string }
+
+export type MoveCopyOp = "move" | "copy";
+export interface MoveCopyJob { op: MoveCopyOp; src: BucketRef; source: ObjectSelection }
+
+export interface MoveCopyPlan {
+  files: number;
+  /** Folder markers, handled but not counted as files. */
+  folders: number;
+  bytes: number;
+  archived: number;
+  clashes: number;
+  /** First 100, like `skipped_keys`. */
+  clash_keys: string[];
+  skipped: number;
+  skipped_keys: { key: string; reason: "missing" | "name_clash" | "key_too_long" | "unsaved_draft" }[];
+  via_computer: boolean;
+  encryption: "none" | "encrypt" | "decrypt" | "reencrypt";
+  src_key_missing: boolean;
+  dst_key_missing: boolean;
+}
+
 export type TransferEvent =
   | { kind: "started"; transfer_id: string; bytes_total: number | null }
   | { kind: "progress"; transfer_id: string; bytes_done: number; bytes_total: number | null }

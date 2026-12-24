@@ -69,7 +69,7 @@ src-tauri/
   src/mcp/        Local MCP server (desktop only): mod, auth, tools, format
   src/folder_upload/  Folder upload: walk (+ walk_saf), analyze, source (path/SAF branch, grants), remote (check), engine + item (runner), control (scheduler), resume, keys, policy
   src/crypto.rs, secrets.rs, state.rs, scheduler.rs (auto-reindex), app_lifecycle.rs (tray/background-run)
-  src/night_watcher/ (scan, reconcile, upload, fs, desktop), night_watcher_headless.rs, saf/, sync.rs, bulk.rs, bulk_download/
+  src/night_watcher/ (scan, reconcile, upload, fs, desktop), night_watcher_headless.rs, saf/, sync.rs, bulk.rs, bulk_download/, move_copy/
   tests/          Integration tests (Night Watcher e2e needs --features nw-test-hooks)
 ```
 
@@ -171,6 +171,16 @@ Right-click a file, "Tags": view and edit its S3 object tags (`routes/browse/tag
 - **Unsupported providers:** the backend's `unsupported` code, or an empty read where `providers.json` has `caps.tagging: "no"` (Backblaze B2 is documented to answer reads with an empty set). After a write the tags are read back; if nothing changed the save fails as `unsupported`.
 - **Encryption:** tags are never encrypted; the dialog says so on encrypted buckets.
 - **Other operations:** rename, version restore and in-app saves keep tags. Uploading over a file drops them, as S3 does. In-app saves and copies above 5 GiB replay the tags themselves and lose them silently if the tags cannot be read.
+
+## Move and Copy
+
+Moves or copies files and whole folders to another folder, bucket or account (`move_copy/`, `commands/move_copy.rs`, `routes/browse/moveCopy/`). The source is `{ keys, prefixes }`, both at once. Nothing changes until the user accepts the summary. Rename still uses the single-object commands.
+
+- **Plan** (`plan.rs`): lists the source and counts clashes at the destination. A folder keeps its own name. Refused: a folder into itself, source equal to destination, also when two accounts reach the same bucket. Left out with a reason: missing keys, two sources with one target, a target that is itself a source, keys over 1024 bytes and, for a move, files with unsaved plugin drafts.
+- **Move, per file** (`item.rs`): copy, HEAD the destination (size, ETag), HEAD the source again (unchanged), then delete the source. Otherwise the source stays and the file counts as failed. A skipped file is never deleted. S3 cannot delete conditionally everywhere, so a write between the last HEAD and the DELETE can be lost.
+- **Route:** one account uses a server-side copy (multipart above 5 GB). Two accounts, or any change of encryption, stream through this device (`pipe.rs`): ranged GETs pinned to one ETag, part files in `dl_stage`, multipart upload. At most 4 files at once, about 5 parts of disk per file. Headers, user metadata and (best effort) tags are kept; ACLs, storage class and Expires are not.
+- **Encryption:** inside one bucket the bytes are copied as they are. Between buckets, if either is encrypted, each file is decrypted with the source key and encrypted for the destination as needed. The summary says so, and says when files end up unencrypted or a key is missing. A changed encryption setting after the summary stops the job.
+- **Stop:** cancel or failure leaves a file fully moved or still at the source, and aborts its multipart upload. 20 failures in a row stop the job. The job is not saved: quitting asks first, and a crash can leave an unfinished multipart upload at the destination.
 
 ## Client-side Encryption
 
