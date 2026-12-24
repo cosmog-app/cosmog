@@ -34,15 +34,15 @@ fn expire_prefix_on_cache_err(state: &AppState, account_id: &str, bucket: &str, 
 
 /// Records Allowed/Denied write outcomes to the capability cache; ignores
 /// other error classes (a network blip is not proof of denial).
-async fn record_write(
+async fn record_write<T>(
     state: &AppState,
     account_id: &str,
     bucket: &str,
     op: WriteOp,
-    result: &AppResult<()>,
+    result: &AppResult<T>,
 ) {
     let cap = match result {
-        Ok(()) => CapState::Allowed,
+        Ok(_) => CapState::Allowed,
         Err(AppError::AccessDenied(_)) => CapState::Denied,
         _ => return,
     };
@@ -467,7 +467,7 @@ pub async fn preview_object(
             let total_size = Some(ciphertext.len() as i64);
             let truncated = ciphertext.len() as u64 > max;
             let bytes = ciphertext.into_iter().take(max as usize).collect();
-            return Ok(ObjectPreview { bytes, content_type, total_size, truncated });
+            return Ok(ObjectPreview { bytes, content_type, total_size, truncated, etag: head.etag });
         }
         let content_type = head.content_type.clone();
 
@@ -492,7 +492,7 @@ pub async fn preview_object(
         let total_size = Some(plaintext.len() as i64);
         let truncated = plaintext.len() as u64 > max;
         let bytes = plaintext.into_iter().take(max as usize).collect();
-        return Ok(ObjectPreview { bytes, content_type, total_size, truncated });
+        return Ok(ObjectPreview { bytes, content_type, total_size, truncated, etag: head.etag });
     }
 
     store.read_object_range(&bucket, &key, max).await
@@ -592,10 +592,12 @@ async fn put_object_inner(
     data: Vec<u8>,
     content_type: &str,
     md: std::collections::HashMap<String, String>,
-) -> AppResult<()> {
-    let res = store.put_object_bytes(bucket, key, content_type, data, md).await;
+    if_match: Option<String>,
+) -> AppResult<Option<String>> {
+    let cond = crate::store::PutCond { if_match, if_none_match: false, keep_props: true };
+    let res = store.put_object_bytes_if(bucket, key, content_type, data, md, cond).await;
     record_write(state, account_id, bucket, WriteOp::Put, &res).await;
-    res?;
+    let etag = res?;
     match store.head_object(bucket, key).await {
         Ok(meta) => {
             if let Err(e) = state.db.cache_upsert_object(account_id, bucket, &meta).await {
@@ -604,7 +606,7 @@ async fn put_object_inner(
         }
         Err(e) => warn!("head after put_object failed: {e}"),
     }
-    Ok(())
+    Ok(etag)
 }
 
 #[tracing::instrument(skip_all, err)]
@@ -616,10 +618,11 @@ pub async fn put_object_text(
     key: String,
     content: String,
     content_type: String,
-) -> AppResult<()> {
+    if_match: Option<String>,
+) -> AppResult<Option<String>> {
     let store = state.store_for(&account_id).await?;
     let (data, md) = encrypt_for_bucket(&state, &account_id, &bucket, content.into_bytes()).await?;
-    put_object_inner(&store, &state, &account_id, &bucket, &key, data, &content_type, md).await
+    put_object_inner(&store, &state, &account_id, &bucket, &key, data, &content_type, md, if_match).await
 }
 
 #[tracing::instrument(skip_all, err)]
@@ -631,10 +634,11 @@ pub async fn put_object_bytes_cmd(
     key: String,
     bytes: Vec<u8>,
     content_type: String,
-) -> AppResult<()> {
+    if_match: Option<String>,
+) -> AppResult<Option<String>> {
     let store = state.store_for(&account_id).await?;
     let (data, md) = encrypt_for_bucket(&state, &account_id, &bucket, bytes).await?;
-    put_object_inner(&store, &state, &account_id, &bucket, &key, data, &content_type, md).await
+    put_object_inner(&store, &state, &account_id, &bucket, &key, data, &content_type, md, if_match).await
 }
 
 /// Hard stop for `list_keys_under_prefix` paging: bucket-root walks with

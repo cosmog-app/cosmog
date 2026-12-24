@@ -62,6 +62,7 @@ export function ImageEditor(props: {
   let imgEl: HTMLImageElement | undefined;
   let cropper: Cropper | undefined;
   let ownBlob: string | null = null;
+  let srcEtag: string | null = null;
   let disposed = false;
 
   const [cropMode, setCropMode] = createSignal(false);
@@ -90,6 +91,7 @@ export function ImageEditor(props: {
       // A cut-off image would be saved back as-is.
       if (r.truncated) throw new Error(t("preview.editTooLarge"));
       if (disposed) return "";
+      srcEtag = r.etag;
       const mime = r.content_type || fmt().mime;
       const url = URL.createObjectURL(new Blob([new Uint8Array(r.bytes)], { type: mime }));
       ownBlob = url;
@@ -212,7 +214,7 @@ export function ImageEditor(props: {
       }
       const { blob, f } = await encodeCanvas();
       const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
-      await putObjectBytes(props.obj.account_id, props.obj.bucket, key, bytes, f.mime);
+      await putObjectBytes(props.obj.account_id, props.obj.bucket, key, bytes, f.mime, key === props.obj.key ? srcEtag : null);
       notify(t("preview.saved", { name: key.split("/").pop() ?? key }), props.obj.bucket, {
         largeBody: t("preview.image.savedBody", { key, bucket: props.obj.bucket }),
       });

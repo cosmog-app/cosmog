@@ -160,6 +160,24 @@ export function editorExtOf(name: string): string {
   return extOf(name);
 }
 
+/** Text exactly as stored (BOM kept), or null when the bytes are not UTF-8: a lossy decode would
+ *  write U+FFFD back on save. */
+export function decodeUtf8(bytes: Uint8Array): string | null {
+  try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
+  catch { return null; }
+}
+
+const PLAIN_NUMBER = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+
+/** Workbook value for text typed over `prev`: a number stays a number, so formulas still count it. */
+export function editedCellValue(prev: ExcelJS.CellValue, text: string): ExcelJS.CellValue {
+  if (text === "") return null;
+  const v = text.trim();
+  // Past 15 digits a double would change the value; leading zeros mean an id, not a number.
+  const numeric = PLAIN_NUMBER.test(v) && v.replace(/\D/g, "").length <= 15;
+  return numeric && (prev === null || typeof prev === "number") ? Number(v) : text;
+}
+
 // RFC 4180-ish: quoted cells may hold commas, CR/LF and "" escapes.
 export function parseCsv(csv: string): string[][] {
   const rows: string[][] = [];

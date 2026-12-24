@@ -50,6 +50,18 @@ pub struct S3Store {
     cond_put_unsupported: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
+/// Properties of an existing object that an overwrite carries over.
+#[derive(Default)]
+struct KeptProps {
+    cache_control: Option<String>,
+    content_disposition: Option<String>,
+    content_encoding: Option<String>,
+    content_language: Option<String>,
+    storage_class: Option<aws_sdk_s3::types::StorageClass>,
+    tagging: Option<String>,
+    metadata: std::collections::HashMap<String, String>,
+}
+
 /// If-Match needs a quoted entity-tag; some providers return ETags without quotes, and a strict
 /// one compares the header literally (412 on every save).
 fn quoted_etag(etag: &str) -> String {
@@ -69,13 +81,20 @@ impl S3Store {
         data: Vec<u8>,
         user_metadata: &std::collections::HashMap<String, String>,
         cond: Option<&crate::store::PutCond>,
+        keep: &KeptProps,
     ) -> AppResult<Option<String>> {
         let mut req = self.client
             .put_object()
             .bucket(bucket)
             .key(key)
             .content_type(content_type)
-            .content_length(data.len() as i64);
+            .content_length(data.len() as i64)
+            .set_cache_control(keep.cache_control.clone())
+            .set_content_disposition(keep.content_disposition.clone())
+            .set_content_encoding(keep.content_encoding.clone())
+            .set_content_language(keep.content_language.clone())
+            .set_storage_class(keep.storage_class.clone())
+            .set_tagging(keep.tagging.clone());
         if let Some(c) = cond {
             req = req.set_if_match(c.if_match.as_deref().map(quoted_etag));
             if c.if_none_match {
@@ -91,6 +110,27 @@ impl S3Store {
             .await
             .map_err(|e| classify_aws("put_object_bytes", e))?;
         Ok(resp.e_tag().map(|s| s.to_string()))
+    }
+
+    /// What a plain PUT over `key` would drop; empty for a new object.
+    async fn kept_props(&self, bucket: &str, key: &str) -> AppResult<KeptProps> {
+        let head = match self.client.head_object().bucket(bucket).key(key).send().await {
+            Ok(h) => h,
+            Err(e) => {
+                let e = classify_aws("head_object", e);
+                return if e.is_not_found() { Ok(KeptProps::default()) } else { Err(e) };
+            }
+        };
+        Ok(KeptProps {
+            cache_control: head.cache_control().map(str::to_string),
+            content_disposition: head.content_disposition().map(str::to_string),
+            content_encoding: head.content_encoding().map(str::to_string),
+            content_language: head.content_language().map(str::to_string),
+            storage_class: head.storage_class().cloned(),
+            tagging: self.tagging_header(bucket, key, None).await,
+            // Our own markers describe the old body (encryption, folder upload tag).
+            metadata: head.metadata().into_iter().flatten().filter(|(k, _)| !k.starts_with("cosmog-")).map(|(k, v)| (k.clone(), v.clone())).collect(),
+        })
     }
 
     async fn put_marker(&self, bucket: &str, prefix: &str, if_none_match: bool) -> AppResult<()> {
@@ -537,14 +577,18 @@ impl ObjectStore for S3Store {
         use std::sync::atomic::Ordering::Relaxed;
         // Providers that ignore If-Match still get caught here.
         crate::store::check_cond_with_head(self, bucket, key, &cond).await?;
+        let keep = if cond.keep_props { self.kept_props(bucket, key).await? } else { KeptProps::default() };
+        let mut merged = keep.metadata.clone();
+        merged.extend(user_metadata);
+        let user_metadata = merged;
         let native = (cond.if_match.is_some() || cond.if_none_match) && !self.cond_put_unsupported.load(Relaxed);
         // Kept for one plain retry if the provider refuses the conditional headers.
         let retry = native.then(|| data.clone());
-        match self.put_bytes_once(bucket, key, content_type, data, &user_metadata, native.then_some(&cond)).await {
+        match self.put_bytes_once(bucket, key, content_type, data, &user_metadata, native.then_some(&cond), &keep).await {
             Err(AppError::Unsupported(_)) if native => {
                 self.cond_put_unsupported.store(true, Relaxed);
                 let data = retry.unwrap_or_default();
-                self.put_bytes_once(bucket, key, content_type, data, &user_metadata, None).await
+                self.put_bytes_once(bucket, key, content_type, data, &user_metadata, None, &keep).await
             }
             r => r,
         }

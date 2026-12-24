@@ -90,7 +90,7 @@ pub async fn plugin_doc_write(state: State<'_, AppState>, request: Request<'_>) 
     if key.ends_with('/') {
         return Err(AppError::InvalidInput("key must name a file".into()));
     }
-    let cond = PutCond { if_match: m.if_match, if_none_match: m.create };
+    let cond = PutCond { if_match: m.if_match, if_none_match: m.create, keep_props: !m.create };
     docs::write(&state, &m.account_id, &m.bucket, &key, &m.mime, body, cond).await
 }
 

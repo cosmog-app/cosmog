@@ -266,6 +266,8 @@ export interface ObjectPreview {
   content_type: string | null;
   total_size: number | null;
   truncated: boolean;
+  /** Version of these bytes; send it back as `ifMatch` when saving an edit of them. */
+  etag: string | null;
 }
 
 export interface CorsRule {

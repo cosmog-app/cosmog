@@ -180,6 +180,8 @@ pub struct ObjectPreview {
     pub content_type: Option<String>,
     pub total_size: Option<i64>,
     pub truncated: bool,
+    /// Version these bytes came from; an editor sends it back so a save can detect a newer one.
+    pub etag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -361,6 +363,9 @@ pub struct PutCond {
     pub if_match: Option<String>,
     /// Object must not exist yet.
     pub if_none_match: bool,
+    /// Carry over what a PUT would reset on an existing object: cache and content headers, user
+    /// metadata, tags, storage class. S3 only; the default implementation ignores it.
+    pub keep_props: bool,
 }
 
 /// Etags compare without quotes; some providers quote them and some don't.

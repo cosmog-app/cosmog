@@ -14,7 +14,7 @@ import { resolvedTheme } from "../../state/theme";
 import { autoPreview } from "../../state/settings";
 import { mimeForExt, extForMime, isTextMime, TEXT_EXTS } from "../../utils/textTypes";
 import { extOf } from "../../utils/fmt";
-import { IMAGE_EXTS, SHEET_EXTS, PDF_EXTS, AUDIO_EXTS, isDotEnvName, editorExtOf } from "./helpers";
+import { IMAGE_EXTS, SHEET_EXTS, PDF_EXTS, AUDIO_EXTS, isDotEnvName, editorExtOf, decodeUtf8 } from "./helpers";
 import { PdfPreview } from "./preview/PdfModal";
 
 // Heavy libs (CodeMirror core, cropperjs, exceljs) are code-split: each chunk
@@ -121,14 +121,14 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
 
   // id covers account + bucket so a same-key file elsewhere never receives the save.
   const objId = () => `${props.obj.account_id}\n${props.obj.bucket}\n${props.obj.key}`;
-  const [editSrc, setEditSrc] = createSignal<{ id: string; text: string } | null>(null);
+  const [editSrc, setEditSrc] = createSignal<{ id: string; text: string; etag?: string | null } | null>(null);
   const [editLoading, setEditLoading] = createSignal(false);
 
   // New files are empty: open the editor without fetching.
   createEffect(() => {
     if (!props.startEditing) return;
     untrack(() => {
-      if (isText() && props.obj.size === 0) { setEditSrc({ id: objId(), text: "" }); setEditOpen(true); }
+      if (isText() && props.obj.size === 0) { setEditSrc({ id: objId(), text: "", etag: props.obj.etag }); setEditOpen(true); }
       props.onEditStarted?.();
     });
   });
@@ -199,13 +199,13 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
 
   // Latch text like images: hold previously-loaded bytes while the next target
   // fetches, so switching doesn't unmount CodeEditor and flash blank.
-  type TextSnap = { key: string; bytes: number[]; content_type?: string | null; truncated: boolean };
+  type TextSnap = { key: string; bytes: number[]; content_type?: string | null; truncated: boolean; etag: string | null };
   const [displayText, setDisplayText] = createSignal<TextSnap | null>(null);
   createEffect(() => {
     if (preview.error) return;
     const p = preview();
     if (!p) return;
-    setDisplayText({ key: p.key, bytes: p.data.bytes, content_type: p.data.content_type, truncated: p.data.truncated });
+    setDisplayText({ key: p.key, bytes: p.data.bytes, content_type: p.data.content_type, truncated: p.data.truncated, etag: p.data.etag });
   });
 
   const cur = () => {
@@ -267,13 +267,19 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
 
   const imgSrc = () => displayUrl() ?? "";
 
+  function startEdit(id: string, bytes: number[], etag: string | null) {
+    const text = decodeUtf8(new Uint8Array(bytes));
+    if (text === null) { toast.warn(t("preview.editNotUtf8")); return; }
+    setEditSrc({ id, text, etag });
+    setEditOpen(true);
+  }
+
   // Truncated previews refetch the whole object so a save never cuts the file.
   async function openEditor() {
     const d = cur();
     if (editLoading()) return;
     if (d && !d.truncated) {
-      setEditSrc({ id: objId(), text: textContent() });
-      setEditOpen(true);
+      startEdit(objId(), d.bytes, d.etag);
       return;
     }
     if (tooBig()) return;
@@ -284,12 +290,7 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
       const r = await previewObject(a, b, k, EDIT_MAX);
       if (id !== objId()) return;
       if (r.truncated) { toast.warn(t("preview.editTooLarge")); return; }
-      // Lossy decode would write U+FFFD back on save; BOM is kept for round-trip.
-      let text: string;
-      try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(new Uint8Array(r.bytes)); }
-      catch { toast.warn(t("preview.editNotUtf8")); return; }
-      setEditSrc({ id, text });
-      setEditOpen(true);
+      startEdit(id, r.bytes, r.etag);
     } catch (e) {
       toast.err(e);
     } finally {
@@ -299,9 +300,10 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
   const editBlocked = () => (!cur() || !!cur()?.truncated) && tooBig();
 
   async function saveEdit(content: string) {
-    if (editSrc()?.id !== objId()) throw new Error(t("preview.saveConflict"));
+    const src = editSrc();
+    if (src?.id !== objId()) throw new Error(t("preview.saveConflict"));
     const ct = props.obj.content_type || mimeForExt(ext());
-    await putObjectText(props.obj.account_id, props.obj.bucket, props.obj.key, content, ct);
+    await putObjectText(props.obj.account_id, props.obj.bucket, props.obj.key, content, ct, src.etag);
     refetchPreview();
     notify(t("preview.saved", { name: props.obj.basename }), props.obj.bucket, {
       largeBody: t("preview.savedBody", { key: props.obj.key, bucket: props.obj.bucket }),

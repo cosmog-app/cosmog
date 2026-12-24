@@ -80,6 +80,8 @@ src-tauri/
 Events: `Started`, `Progress`, `PartCompleted`, `Done`, `Failed`, `Canceled`.
 
 - Multipart upload with part-level resume on retry; `CancellationToken` per transfer.
+- Downloads write `<dest>.cosmog-part` and record the object's ETag in `<dest>.cosmog-part.etag`. A retry resumes with `If-Match` on that ETag; a missing or different ETag restarts from zero.
+- In-app saves (text, sheet, image, plugin documents) go through `put_object_bytes_if` with `keep_props`: they fail with `conflict` if the object changed since it was opened, and carry over cache and content headers, user metadata, tags and storage class.
 - Part size (`adaptive_part_size`, `store/s3/upload.rs`): the configured size (5 MiB floor, 5 GiB cap) when the file fits in 10,000 parts, else the smallest whole-MiB size that does.
 - Resume: retrying a row that holds an `upload_id` rebuilds the completed parts from a full paginated `ListParts`, dropping parts whose size does not fit the layout (they are re-sent). The parts journal is sparse (flushed at power-of-two part counts), so it is only the fallback when `ListParts` is `unsupported` or `access_denied`. `NoSuchUpload`, a source whose len+mtime changed, or a saved layout past S3 limits (part over 5 GiB or over 10,000 parts) starts fresh. Encrypted retries always abort and restart (new ciphertext).
 - **upload_id:** a new id is written to the row before the first part is sent. When a row ends without completing, it drops the id only after the abort succeeded or returned `NoSuchUpload`; otherwise the row keeps it for a later cleanup.

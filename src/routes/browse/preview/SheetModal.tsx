@@ -9,7 +9,7 @@ import { t } from "../../../i18n";
 import { IconEye, IconX } from "../../../utils/icons";
 import type { CachedObjectMeta } from "../../../types";
 import { extOf } from "../../../utils/fmt";
-import { parseCsvIntoSheet, worksheetToCsv, detectCsvFormat, type CsvFormat } from "../helpers";
+import { parseCsvIntoSheet, worksheetToCsv, detectCsvFormat, decodeUtf8, editedCellValue, type CsvFormat } from "../helpers";
 import Spinner from "../../../utils/Spinner";
 import { useBackHandler } from "../../../utils/androidBack";
 
@@ -17,8 +17,8 @@ const SHEET_CAP = 10 * 1024 * 1024;
 // ExcelJS drops VBA on write, so macro workbooks are view-only.
 const READ_ONLY_EXTS = new Set(["xlsm"]);
 
-// Keeps the BOM so detectCsvFormat can restore it on save.
-const decodeCsv = (bytes: Uint8Array) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+// Non-UTF-8 text is shown lossily, view-only. The BOM stays so detectCsvFormat can restore it.
+const decodeCsv = (bytes: Uint8Array) => decodeUtf8(bytes) ?? new TextDecoder().decode(bytes);
 
 async function buildWorkbook(bytes: Uint8Array, ext: string): Promise<ExcelJS.Workbook> {
   const wb = new ExcelJS.Workbook();
@@ -43,12 +43,14 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
   const [sheetRev, setSheetRev] = createSignal(0);
   const [sheetLoading, setSheetLoading] = createSignal(false);
   const [sheetErr, setSheetErr] = createSignal<string | null>(null);
-  const readOnly = () => READ_ONLY_EXTS.has(ext());
+  const [notUtf8, setNotUtf8] = createSignal(false);
+  const readOnly = () => READ_ONLY_EXTS.has(ext()) || notUtf8();
 
   let loadGen = 0;
   // Discard rebuilds the workbook from these bytes.
   let origBytes: Uint8Array | null = null;
   let loadedKey: string | null = null;
+  let loadedEtag: string | null = null;
   let csvFmt: CsvFormat | undefined;
 
   createEffect(() => {
@@ -56,6 +58,8 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
     loadGen++;
     origBytes = null;
     loadedKey = null;
+    loadedEtag = null;
+    setNotUtf8(false);
     setSheetWb(null); setSheetExpanded(false); setActiveSheet(""); setSheetDirty(false);
     setSheetEditMode(false); setSheetErr(null); setSheetLoading(false);
   });
@@ -77,6 +81,8 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
       if (gen !== loadGen) return;
       origBytes = bytes;
       loadedKey = key;
+      loadedEtag = r.etag;
+      setNotUtf8(x === "csv" && decodeUtf8(bytes) === null);
       csvFmt = x === "csv" ? detectCsvFormat(decodeCsv(bytes)) : undefined;
       setActiveSheet(wb.worksheets[0]?.name ?? "");
       setSheetWb(wb);
@@ -171,7 +177,9 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
     if (!ws) return;
     // ci is 0-indexed from render; ExcelJS is 1-indexed
     const row = ws.getRow(rowNum);
-    row.getCell(ci + 1).value = val || null;
+    const cell = row.getCell(ci + 1);
+    // CSV is text: "1.50" must not become 1.5.
+    cell.value = ext() === "csv" ? val || null : editedCellValue(cell.value, val);
     row.commit();
     setSheetDirty(true);
     setSheetRev((n) => n + 1);
@@ -197,8 +205,8 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
         bytes = Array.from(new Uint8Array(buf as ArrayBuffer));
         ct = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
       }
-      await putObjectBytes(obj.account_id, obj.bucket, obj.key, bytes, ct);
-      if (loadedKey === obj.key) { origBytes = new Uint8Array(bytes); setSheetDirty(false); }
+      const etag = await putObjectBytes(obj.account_id, obj.bucket, obj.key, bytes, ct, loadedEtag);
+      if (loadedKey === obj.key) { loadedEtag = etag; origBytes = new Uint8Array(bytes); setSheetDirty(false); }
       notify(t("preview.saved", { name: obj.basename }), obj.bucket, {
         largeBody: t("preview.savedBody", { key: obj.key, bucket: obj.bucket }),
       });
@@ -237,7 +245,7 @@ export function SheetPreview(props: { obj: CachedObjectMeta }) {
               </Show>
               <div class="sheet-modal-actions">
                 <Show when={readOnly()}>
-                  <span class="muted sheet-readonly-note" title={t("preview.sheet.readOnlyHint")}>
+                  <span class="muted sheet-readonly-note" title={t(notUtf8() ? "preview.editNotUtf8" : "preview.sheet.readOnlyHint")}>
                     {t("preview.sheet.readOnly")}
                   </span>
                 </Show>

@@ -68,8 +68,9 @@ export const putObjectText = (
   key: string,
   content: string,
   contentType: string,
-): Promise<void> =>
-  invoke("put_object_text", { accountId, bucket, key, content, contentType });
+  ifMatch?: string | null,
+): Promise<string | null> =>
+  invoke("put_object_text", { accountId, bucket, key, content, contentType, ifMatch: ifMatch ?? null });
 
 // Stat a single key (size/etag/content-type) without downloading. Rejects when
 // the object doesn't exist, so callers use it as an existence check.
@@ -86,8 +87,9 @@ export const putObjectBytes = (
   key: string,
   bytes: number[],
   contentType: string,
-): Promise<void> =>
-  invoke("put_object_bytes_cmd", { accountId, bucket, key, bytes, contentType });
+  ifMatch?: string | null,
+): Promise<string | null> =>
+  invoke("put_object_bytes_cmd", { accountId, bucket, key, bytes, contentType, ifMatch: ifMatch ?? null });
 
 export const listObjectVersions = (
   accountId: string,

@@ -66,6 +66,7 @@ impl S3Store {
             }
         }
         let content_type = resp.content_type().map(|s| s.to_string());
+        let etag = resp.e_tag().map(|s| s.to_string());
         let mut body = resp.body;
         let mut bytes: Vec<u8> = Vec::with_capacity(
             payload_len
@@ -100,6 +101,7 @@ impl S3Store {
             content_type,
             total_size: total,
             truncated,
+            etag,
         })
     }
 
