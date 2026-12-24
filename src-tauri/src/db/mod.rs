@@ -9,6 +9,7 @@ pub mod encryption;
 pub mod folder_upload;
 pub mod night_watcher;
 pub mod plugins;
+pub mod portable;
 pub mod request_logs;
 pub mod settings;
 pub mod transfers;

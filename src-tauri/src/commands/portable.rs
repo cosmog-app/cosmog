@@ -1,46 +1,80 @@
-//! Backup/restore commands. Exports carry accounts (sans secrets — keyring is
-//! never serialized) + settings; import merges by account id instead of replacing.
+//! Backup/restore commands. The export file holds accounts (no secrets) and settings, see `crate::portable`.
 
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tauri::State;
 
-use crate::db::accounts::Account;
-use crate::db::settings::AppSettings;
 use crate::error::{AppError, AppResult};
+use crate::portable::format::{self, Reject};
+use crate::portable::plan::{plan, Planned, Summary};
+use crate::portable::{apply, io};
 use crate::state::AppState;
 
-/// Versioned snapshot of a Cosmog install, so future schema changes can be
-/// migrated on import.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct ConfigExport {
-    pub schema_version: u32,
-    pub exported_at: i64,
-    pub accounts: Vec<Account>,
-    pub settings: AppSettings,
-}
-
-const EXPORT_SCHEMA: u32 = 1;
-
+/// `dest_path`: a path, or a SAF `content://` URI on Android.
 #[tracing::instrument(skip_all, err)]
 #[tauri::command]
-pub async fn export_config(state: State<'_, AppState>) -> AppResult<ConfigExport> {
+pub async fn export_config(state: State<'_, AppState>, dest_path: String) -> AppResult<()> {
     let accounts = state.db.list_accounts().await?;
     let settings = state.load_settings().await?;
-    Ok(ConfigExport {
-        schema_version: EXPORT_SCHEMA,
-        exported_at: Utc::now().timestamp(),
-        accounts,
-        settings,
-    })
+    io::write(&dest_path, format::build(accounts, &settings)?).await
 }
 
 #[derive(Debug, Serialize)]
-pub struct ImportSummary {
-    pub accounts_inserted: usize,
-    pub accounts_updated: usize,
-    pub settings_applied: bool,
-    pub settings_skipped: Vec<String>,
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ImportPreview {
+    Ready { fingerprint: String, summary: Summary },
+    Rejected { reason: Reject },
+}
+
+async fn load_plan(state: &AppState, src: &str) -> AppResult<Result<(String, Planned), Reject>> {
+    let bytes = match io::read(src).await? {
+        Ok(b) => b,
+        Err(r) => return Ok(Err(r)),
+    };
+    let file = match format::parse(&bytes) {
+        Ok(f) => f,
+        Err(r) => return Ok(Err(r)),
+    };
+    let accounts = state.db.list_accounts().await?;
+    // Not the cache: this is compared with what is stored.
+    let settings = state.db.settings_load().await?;
+    Ok(match plan(file, &accounts, &settings).await? {
+        Ok(p) => Ok((p.fingerprint(&bytes)?, p)),
+        Err(r) => Err(r),
+    })
+}
+
+/// Reads the file and says what an import would do. Changes nothing.
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn preview_import(state: State<'_, AppState>, src_path: String) -> AppResult<ImportPreview> {
+    Ok(match load_plan(&state, &src_path).await? {
+        Ok((fingerprint, p)) => ImportPreview::Ready { fingerprint, summary: p.summary },
+        Err(reason) => ImportPreview::Rejected { reason },
+    })
+}
+
+/// Applies what `preview_import` showed. `Conflict` if the file or the local data changed since.
+#[tracing::instrument(skip_all, err)]
+#[tauri::command]
+pub async fn import_config(state: State<'_, AppState>, src_path: String, fingerprint: String) -> AppResult<()> {
+    static IMPORT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = IMPORT_LOCK.lock().await;
+
+    let planned = match load_plan(&state, &src_path).await? {
+        Ok((now, p)) if now == fingerprint => p,
+        _ => return Err(AppError::Conflict("the file or the local data changed since the summary".into())),
+    };
+    let ids: Vec<String> = planned.summary.accounts.iter().map(|a| a.id.clone()).collect();
+    apply(&state.db, planned, |ids| ids.iter().try_for_each(|id| crate::secrets::delete_secret(id))).await?;
+    for id in &ids {
+        state.invalidate(id);
+    }
+    state.invalidate_settings().await;
+    // The import is stored by now; a failed read here must not report it as failed.
+    if let Ok(s) = state.load_settings().await {
+        state.set_transfer_concurrency(s.transfer_concurrency as usize);
+    }
+    Ok(())
 }
 
 /// Copies the live SQLite file to `dest_path` after a WAL checkpoint; does NOT
@@ -151,83 +185,4 @@ pub async fn clear_app_data(state: State<'_, AppState>) -> AppResult<()> {
     });
 
     Ok(())
-}
-
-#[tracing::instrument(skip_all, err)]
-#[tauri::command]
-pub async fn import_config(
-    state: State<'_, AppState>,
-    bundle: ConfigExport,
-) -> AppResult<ImportSummary> {
-    // Refuse bundles from a NEWER build: serde would silently drop their extra
-    // fields, corrupting the config; older versions default fine.
-    if bundle.schema_version > EXPORT_SCHEMA {
-        return Err(AppError::InvalidInput(format!(
-            "unsupported export schema_version {} (this build supports up to {EXPORT_SCHEMA}); \
-             update Cosmog on this machine and retry the import",
-            bundle.schema_version
-        )));
-    }
-    let accounts = bundle
-        .accounts
-        .into_iter()
-        .map(super::accounts::sanitize_imported)
-        .collect::<AppResult<Vec<_>>>()?;
-    let mut inserted = 0usize;
-    let mut updated = 0usize;
-    for acct in accounts {
-        let exists = state.db.get_account(&acct.id).await.is_ok();
-        state.db.upsert_account(acct.clone()).await?;
-        if exists {
-            updated += 1;
-        } else {
-            inserted += 1;
-        }
-        state.invalidate(&acct.id);
-    }
-    let current = state.load_settings().await?;
-    let (settings, skipped) = merge_imported_settings(bundle.settings, &current);
-    let saved = state.db.settings_save(settings).await?;
-    state.invalidate_settings().await;
-    state.set_transfer_concurrency(saved.transfer_concurrency as usize);
-    // Data is already imported; a bind failure must not report the import as failed.
-    #[cfg(not(target_os = "android"))]
-    if let Err(e) = crate::mcp::apply(&state).await {
-        tracing::warn!("MCP re-apply after import failed: {e}");
-    }
-    Ok(ImportSummary {
-        accounts_inserted: inserted,
-        accounts_updated: updated,
-        settings_applied: true,
-        settings_skipped: skipped,
-    })
-}
-
-/// A bundle must not grant MCP access or reroute traffic, so those keep local values.
-fn merge_imported_settings(
-    mut incoming: AppSettings,
-    current: &AppSettings,
-) -> (AppSettings, Vec<String>) {
-    let mut skipped = Vec::new();
-    macro_rules! keep_local {
-        ($($field:ident),*) => {$(
-            if incoming.$field != current.$field {
-                skipped.push(stringify!($field).to_string());
-            }
-            incoming.$field = current.$field.clone();
-        )*};
-    }
-    keep_local!(
-        mcp_enabled,
-        mcp_allow_write,
-        mcp_allow_delete,
-        mcp_bind_all_accounts,
-        mcp_acknowledged,
-        mcp_fs_root,
-        mcp_disabled_accounts,
-        mcp_disabled_tools,
-        http_proxy,
-        custom_ca_path
-    );
-    (incoming, skipped)
 }

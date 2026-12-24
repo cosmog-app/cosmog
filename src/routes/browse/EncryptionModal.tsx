@@ -190,6 +190,10 @@ export function EncryptionModal(props: {
               {enabling() ? t("bucketconfig.encryption.generating") : t("bucketconfig.encryption.enable")}
             </button>
           </div>
+          <div class="modal-sub backup-have-key">{t("backup.haveKey")}</div>
+          <button class="btn-secondary enc-secondary-full" disabled={anyBusy()} onClick={handleImportFromFile}>
+            <IconKey size={14} /> {t("bucketconfig.encryption.loadFromFile")}
+          </button>
         </Show>
 
         <Show when={freshSecret()}>

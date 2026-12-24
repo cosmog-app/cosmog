@@ -1,6 +1,7 @@
 import { createSignal, Show } from "solid-js";
 import { SettingsForm } from "./settings/SettingsForm";
 import { AccountsList } from "./settings/AccountsList";
+import { BackupSection } from "./settings/backup/BackupSection";
 import { clearAppData } from "../api/portable";
 import { toast } from "../state/toast";
 import { t } from "../i18n";
@@ -111,6 +112,7 @@ export default function Settings() {
       <div class="settings-body">
         <SettingsForm />
         <AccountsList />
+        <BackupSection />
         <DangerZone />
       </div>
     </div>

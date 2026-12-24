@@ -19,6 +19,7 @@ pub mod night_watcher;
 #[cfg(target_os = "android")]
 pub mod night_watcher_headless;
 pub mod plugins;
+pub mod portable;
 #[cfg(target_os = "linux")]
 mod pinch_linux;
 pub mod providers;
@@ -493,6 +494,7 @@ pub fn run() {
             commands::request_logs::purge_old_request_logs,
 
             commands::portable::export_config,
+            commands::portable::preview_import,
             commands::portable::import_config,
             commands::portable::backup_database,
             commands::portable::stage_restore,

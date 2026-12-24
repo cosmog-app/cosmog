@@ -31,6 +31,7 @@
 
 @import "./transfers.css";
 @import "./settings.css";
+@import "./backup.css";
 @import "./bug-report.css";
 @import "./modals.css";
 @import "./logs.css";

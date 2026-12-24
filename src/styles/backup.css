@@ -1,0 +1,13 @@
+/* Settings export and import; shares the .fu- cards, notes and .enc-notice boxes. */
+.modal.backup-modal { max-width: 560px; width: 94vw; }
+.backup-list { display: flex; flex-direction: column; gap: 8px; max-height: 40vh; overflow-y: auto; }
+.backup-row { display: flex; align-items: flex-start; gap: 10px; font-size: 12.5px; color: var(--text-soft); }
+.backup-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.backup-row-name { color: var(--text); font-weight: 500; }
+.backup-tag { flex-shrink: 0; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+.backup-tag.add { color: var(--ok); }
+.backup-tag.change { color: var(--warn); }
+.backup-buckets { margin: 6px 0 0; padding-left: 18px; max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
+.backup-actions { display: flex; gap: 10px; flex-shrink: 0; }
+.backup-have-key { margin-top: 14px; }
+.backup-modal .enc-notice { margin-bottom: 0; }

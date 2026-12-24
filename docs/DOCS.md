@@ -139,6 +139,17 @@ Per-bucket and transparent, using the [age format](https://age-encryption.org) (
 - `presign_get` refuses encrypted buckets unless `allow_ciphertext=true`.
 - Limits: in-memory helpers cap at 512 MiB, preview at 128 MiB; file streaming is unbounded.
 
+## Settings Backup
+
+Settings > Backup and restore (and a link on the first onboarding step) moves accounts and settings between computers as one JSON file (`kind: "cosmog-config"`, `schema_version` 1). Rust in `portable/` + `db/portable.rs`, UI in `routes/settings/backup/`.
+
+- **Never in the file:** secret keys, bucket encryption keys, a login inside an endpoint URL, and the keys in `LOCAL_ONLY` (`portable/format.rs`: proxy, CA path, all of MCP). Those keys are also ignored on import. A new `AppSettings` field must go into `PORTABLE` or `LOCAL_ONLY`; a test fails otherwise.
+- **Flow:** `preview_import` reads and checks the file and returns a summary plus a fingerprint of the file and the summary. `import_config` reads again, and fails with `conflict` if the fingerprint no longer matches. Accounts and settings are written in one transaction.
+- **Whole file refused:** over 1 MiB, not a Cosmog file, newer `schema_version`, wrong types, the same account id twice. Parser messages are not logged, since they quote file contents.
+- **Accounts:** a known id with another endpoint or access key is skipped, so a stored secret is never used for an address from a file. For a new id any leftover keychain secret is deleted first. New accounts show up as `needs_reauth`; the last step asks for their secrets through `ReauthPanel`.
+- **Settings:** only keys in the file are touched. Out-of-range values are skipped, not clamped. A download folder that does not exist here, or is a network path, is skipped.
+- **Encrypted buckets:** the export lists them and warns. On the new computer encryption is off until the saved key is loaded in the bucket's encryption dialog.
+
 ## Night Watcher
 
 One-way background sync of a local directory to an S3 prefix. Local deletes only drop the state row (`delete_policy = "keep"`); remote objects are never deleted.

@@ -4,6 +4,7 @@ import { type ProviderDef } from "../providers";
 import { type Step, Stepper } from "./onboarding/shared";
 import { ProviderStep } from "./onboarding/ProviderStep";
 import { AccountSetupStep } from "./onboarding/AccountSetupStep";
+import { ImportButton } from "./settings/backup/ImportButton";
 
 export default function Onboarding(props: { onDone: () => void }) {
   const [step, setStep] = createSignal<Step>("provider");
@@ -20,6 +21,7 @@ export default function Onboarding(props: { onDone: () => void }) {
             setStep("account-setup");
           }}
         />
+        <ImportButton class="btn-ghost" label={t("backup.onboarding")} onClosed={props.onDone} />
       </Show>
       <Show when={step() === "account-setup" && provider() !== null}>
         <AccountSetupStep

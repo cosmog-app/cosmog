@@ -141,6 +141,38 @@ export interface AppSettings {
   request_log_ttl_days: number;
 }
 
+export type ImportAction = "add" | "change" | "skip";
+export type ImportSkipReason =
+  | "same" | "connection_differs" | "already_here" | "local_only" | "missing_folder" | "unknown" | "invalid";
+
+export interface ImportAccountRow {
+  id: string;
+  name: string;
+  endpoint: string | null;
+  access_key_id: string;
+  action: ImportAction;
+  reason: ImportSkipReason | null;
+  changes: { field: "name" | "region" | "addressing_style"; from: string; to: string }[];
+}
+
+export interface ImportSettingRow {
+  key: string;
+  from: unknown;
+  to: unknown;
+  action: ImportAction;
+  reason: ImportSkipReason | null;
+}
+
+export interface ImportSummary {
+  accounts: ImportAccountRow[];
+  settings: ImportSettingRow[];
+}
+
+/** `fingerprint` ties the user's ok to this exact file and local state. */
+export type ImportPreview =
+  | { status: "ready"; fingerprint: string; summary: ImportSummary }
+  | { status: "rejected"; reason: "too_large" | "not_backup" | "newer_version" | "invalid" };
+
 export interface RequestLog {
   id: string;
   account_id: string | null;

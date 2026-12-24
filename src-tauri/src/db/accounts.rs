@@ -163,37 +163,6 @@ impl Db {
             .map_err(Into::into)
     }
 
-    pub async fn upsert_account(&self, acct: Account) -> AppResult<()> {
-        self.conn
-            .call(move |conn| {
-                conn.execute(
-                    "INSERT INTO accounts (id, name, protocol, endpoint, region, access_key_id, addressing_style, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                     ON CONFLICT(id) DO UPDATE SET
-                        name = excluded.name,
-                        endpoint = excluded.endpoint,
-                        region = excluded.region,
-                        access_key_id = excluded.access_key_id,
-                        addressing_style = excluded.addressing_style,
-                        updated_at = excluded.updated_at",
-                    params![
-                        acct.id,
-                        acct.name,
-                        acct.protocol,
-                        acct.endpoint,
-                        acct.region,
-                        acct.access_key_id,
-                        acct.addressing_style,
-                        acct.created_at,
-                        acct.updated_at,
-                    ],
-                )?;
-                Ok::<_, tokio_rusqlite::Error>(())
-            })
-            .await?;
-        Ok(())
-    }
-
     pub async fn delete_account(&self, id: &str) -> AppResult<()> {
         let id = id.to_string();
         let affected = self
