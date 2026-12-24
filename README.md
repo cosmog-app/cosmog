@@ -33,10 +33,14 @@
 - 🔍 **Search** across your entire bucket with full-text search
 - 📊 **Analyze** storage with per-bucket stats: size by file type, growth over time, and largest objects
 - 🔗 **Share** files instantly with presigned links
+- 🕘 **Version history** see, restore, or delete older versions of a file in versioned buckets
+- ⚙️ **Bucket settings** manage versioning, CORS rules, and bucket policies where your provider supports them
 - 🔒 **Encrypt** entire buckets client-side with per-bucket keys
 - 🌙 **Night Watcher** one-way backup: keep a local folder auto-synced to a bucket in the background
 - 🤖 **MCP server** let a local AI client (Claude, Cursor, and more) browse, search, and transfer your objects, safe by default (desktop only)
+- 🧩 **Plugins** open and edit more file types right from your buckets, starting with [Excalidraw](#plugins) drawings (desktop only, beta)
 - 👤 **Manage** multiple accounts and providers side by side
+- 📈 **Request logs** see every S3 call the app makes, with a dashboard for volume, latency, and errors
 - 🌍 **Your language** English, 简体中文, 日本語, Español, Русский, 한국어 and Português (Brasil), picked automatically from your device
 
 ## Why Cosmog
@@ -55,6 +59,28 @@
 | Background auto-sync (one-way backup) | ✅ | ❌ | ❌ | ❌ |
 | Local AI control (MCP) | ✅ | ❌ | ❌ | ❌ |
 | Multiple accounts | ✅ | ✅ | ✅ | ✅ |
+
+## Plugins
+
+Plugins let Cosmog open and edit more file types. Install them from the **Plugins** tab in the app. They are available on desktop only and are still in beta.
+
+| Plugin | Files | What it does |
+| --- | --- | --- |
+| [Excalidraw](https://github.com/cosmog-app/cosmog-plugins/tree/main/plugins/excalidraw) | `.excalidraw` | Sketch hand-drawn diagrams and whiteboards |
+
+**With Excalidraw you can:**
+
+- Create a drawing from **New File**, or open an existing one from the preview pane or right-click menu
+- Edit in the full Excalidraw editor, offline, and save back to the same file in your bucket
+- Pick up unsaved work later: drafts are kept on your device until you save or discard them
+- Get a warning instead of a silent overwrite if the file changed in the bucket while you were editing
+- Open the same files on [excalidraw.com](https://excalidraw.com), since the format is unchanged
+
+Live collaboration and share links are turned off, because plugins have no network access.
+
+**Safe by design:** Cosmog only installs plugins signed by us. Each one runs in a sandbox and never sees your credentials or the rest of your buckets, only the file you open in it. Plugins update automatically by default, and an update that asks for new permissions waits for your approval.
+
+Excalidraw is free, open source software made by [Excalidraw and its contributors](https://github.com/excalidraw/excalidraw). For how plugins work, see [PLUGINS.md](docs/PLUGINS.md).
 
 ## Works with your provider
 
