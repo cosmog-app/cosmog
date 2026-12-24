@@ -242,3 +242,29 @@ async fn delete_folder_hard_failure_keeps_counts() {
     assert!(r.error.as_deref().unwrap().contains("access_denied"));
     assert!(matches!(events.lock().unwrap().last(), Some(TransferEvent::Failed { .. })));
 }
+
+#[tokio::test]
+async fn incomplete_listing_is_not_reported_as_a_clean_folder_download() {
+    let store = MemStore::new();
+    seed_mem(&store, "d/", 3);
+    *store.truncate_listing.lock().unwrap() = true;
+    let (db, _td, acct) = common::tmp_db_with_account().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (sink, _events) = collecting_sink();
+    let res = download_directory(
+        &TransferManager::new(db, 2),
+        store.clone(),
+        &acct,
+        "b",
+        "d/",
+        dir.path(),
+        |_: &str| ProgressSink::noop(),
+        "op".into(),
+        sink,
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(res.enqueued.len(), 3);
+    assert!(!res.errors.is_empty(), "listing was cut short but the result shows no problem: {res:?}");
+}

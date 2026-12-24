@@ -315,6 +315,7 @@ pub async fn download_directory(
                 if continuation.is_none() {
                     // Truncated without a token would re-list page one forever.
                     tracing::warn!(bucket, "download_directory: listing truncated without a continuation token; stopping after this page");
+                    out.errors.push(format!("{prefix}: listing is incomplete, some files were not found"));
                     break;
                 }
             } else {

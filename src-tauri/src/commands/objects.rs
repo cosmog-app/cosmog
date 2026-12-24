@@ -684,8 +684,8 @@ pub async fn list_keys_under_prefix(
         if page.is_truncated {
             continuation = page.continuation;
             if continuation.is_none() {
-                // Provider returned truncated=true but no token; avoid infinite loop.
-                break;
+                // Callers delete what this returns, so a partial list must not look complete.
+                return Err(AppError::S3("provider returned a truncated listing without a continuation token".into()));
             }
         } else {
             break;
