@@ -1,6 +1,7 @@
 services:
   minio:
-    image: minio/minio:latest
+    # MinIO no longer publishes images. This one has no curl, so no healthcheck.
+    image: cgr.dev/chainguard/minio@sha256:c993248207127cc1e7d551822093bfc1c23b11b23fa27dea9b97544de95571b7
     container_name: cosmog-minio
     command: server /data --console-address ":9001"
     ports:
@@ -11,12 +12,7 @@ services:
       MINIO_ROOT_PASSWORD: cosmogtest123
       MINIO_REGION_NAME: us-east-1
     volumes:
-      - minio-data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/live"]
-      interval: 5s
-      timeout: 2s
-      retries: 20
+      - minio-test-data:/data
 
 volumes:
-  minio-data:
+  minio-test-data:

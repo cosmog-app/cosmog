@@ -39,7 +39,10 @@ jobs:
         with:
           workspaces: './src-tauri -> target'
       - name: Start MinIO
-        run: docker compose up -d --wait minio
+        run: |
+          docker compose up -d minio
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors \
+            http://localhost:9000/minio/health/live || { docker compose logs minio; exit 1; }
       # tauri::generate_context! needs the built frontend directory to exist.
       - run: mkdir -p dist
       - run: cargo test --features nw-test-hooks --no-fail-fast
