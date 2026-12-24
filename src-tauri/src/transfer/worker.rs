@@ -126,6 +126,7 @@ pub(super) async fn run_download(
     resume_part: bool,
 ) -> AppResult<()> {
     let part = sibling(dest, PART_SUFFIX);
+    let etag_file = sibling(&part, ETAG_SUFFIX);
     let explicit_range = opts.range_start.is_some() || opts.range_end.is_some();
     let bucket_encrypted = db
         .get_encryption_config(account_id, bucket)
@@ -165,17 +166,15 @@ pub(super) async fn run_download(
         }
         let mut o = opts.clone();
         o.resume = false;
+        o.etag_file = resumable.then(|| etag_file.clone());
         // Attempt 0 of a fresh enqueue must not trust a part file some other transfer left.
         if resumable && (attempt > 0 || resume_part) {
-            if let Ok(meta) = tokio::fs::metadata(&part).await {
-                if meta.len() > 0 {
+            // No recorded ETag: the partial's version is unknown, so start over.
+            if let (Ok(meta), Ok(etag)) = (tokio::fs::metadata(&part).await, tokio::fs::read_to_string(&etag_file).await) {
+                if meta.len() > 0 && !etag.is_empty() {
                     o.range_start = Some(meta.len());
                     o.resume = true;
-                    o.resume_unmodified_since = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map(|d| d.as_secs() as i64);
+                    o.resume_etag = Some(etag);
                 }
             }
         }
@@ -223,6 +222,7 @@ pub(super) async fn run_download(
             }
             tokio::fs::rename(&part, dest).await?;
         }
+        let _ = tokio::fs::remove_file(&etag_file).await;
         Ok(())
     }
     .await;
@@ -235,10 +235,12 @@ pub(super) async fn run_download(
 }
 
 const PART_SUFFIX: &str = ".cosmog-part";
+const ETAG_SUFFIX: &str = ".etag";
 const DEC_SUFFIX: &str = ".cosmog-dec";
 
 async fn remove_download_temps(part: &Path) {
     let _ = tokio::fs::remove_file(part).await;
+    let _ = tokio::fs::remove_file(sibling(part, ETAG_SUFFIX)).await;
     // Parallel GETs preallocate under this sibling name (see s3 get_object_parallel).
     let _ = tokio::fs::remove_file(sibling(part, ".sparse")).await;
 }

@@ -125,10 +125,13 @@ pub struct GetOptions {
     /// otherwise a pre-existing unrelated file silently gains appended bytes.
     #[serde(default)]
     pub resume: bool,
-    /// Resume guard (manager-only, never persisted/IPC): partial's mtime in unix secs;
-    /// an object modified after it restarts from zero instead of appending other bytes.
+    /// Resume guard (manager-only, never persisted/IPC): ETag the partial's bytes came from;
+    /// any other version restarts from zero instead of appending other bytes.
     #[serde(skip)]
-    pub resume_unmodified_since: Option<i64>,
+    pub resume_etag: Option<String>,
+    /// Where a fresh download records the ETag it is writing, for a later `resume_etag`.
+    #[serde(skip)]
+    pub etag_file: Option<PathBuf>,
 }
 
 /// `deleted` = keys confirmed gone; `errors` = per-key failures (caller decides handling).

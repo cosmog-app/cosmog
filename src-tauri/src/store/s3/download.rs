@@ -10,7 +10,7 @@ use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 use super::util::{canceled, s3_err, ProgressThrottle};
 use super::{classify_aws, S3Store};
 use crate::error::{AppError, AppResult};
-use crate::store::{GetOptions, ObjectPreview};
+use crate::store::{etag_eq, GetOptions, ObjectPreview};
 use crate::transfer::{DownloadResult, TransferCtx, TransferEvent};
 
 impl S3Store {
@@ -130,9 +130,11 @@ impl S3Store {
                     if total > ctx.multipart_threshold {
                         let meta = head.metadata().cloned().unwrap_or_default();
                         let etag = head.e_tag().map(str::to_string);
-                        return self
-                            .get_object_parallel(bucket, key, &dest, total, etag, &opts, &ctx, meta)
-                            .await;
+                        match self.get_object_parallel(bucket, key, &dest, total, etag, &opts, &ctx, meta).await {
+                            // No Range support: one plain GET below still works.
+                            Err(AppError::Unsupported(e)) => tracing::warn!("parallel download not possible: {e}"),
+                            r => return r,
+                        }
                     }
                 }
             }
@@ -149,10 +151,15 @@ impl S3Store {
             if let Some(range) = build_range_header(opts.range_start, opts.range_end) {
                 req = req.range(range);
             }
-            if let (true, Some(secs)) = (opts.resume, opts.resume_unmodified_since) {
-                req = req.if_unmodified_since(aws_smithy_types::DateTime::from_secs(secs));
+            if opts.resume {
+                req = req.set_if_match(opts.resume_etag.clone());
             }
             match req.send().await {
+                // A provider that ignores If-Match still reports the version it sent.
+                Ok(r) if opts.resume && opts.resume_etag.as_deref().is_some_and(|want| r.e_tag().is_some_and(|got| !etag_eq(got, want))) => {
+                    opts.resume = false;
+                    opts.range_start = None;
+                }
                 Ok(r) => break r,
                 // Offset past the end, or object replaced since the partial: restart.
                 Err(e) if opts.resume && (range_request_rejected(&e) || precondition_failed(&e)) => {
@@ -193,7 +200,12 @@ impl S3Store {
                 .open(&dest)
                 .await?
         } else {
-            File::create(&dest).await?
+            let f = File::create(&dest).await?;
+            // After the truncate, so the recorded ETag never describes older bytes.
+            if let Some(p) = &opts.etag_file {
+                tokio::fs::write(p, resp.e_tag().unwrap_or_default()).await?;
+            }
+            f
         };
 
         let throttle = ProgressThrottle::new(200);
@@ -321,6 +333,9 @@ impl S3Store {
                     _ = cancel.cancelled() => return Err(AppError::Canceled(format!("transfer {transfer_id} canceled"))),
                     r = req.send() => r.map_err(|e| classify_aws("get_object_parallel", e))?,
                 };
+                if !resp.content_range().is_some_and(|r| r.starts_with(&format!("bytes {offset}-"))) {
+                    return Err(AppError::Unsupported("server ignored the Range header".into()));
+                }
 
                 // Write chunk-by-chunk so resident memory stays one chunk (~256 KiB), not the whole part.
                 let mut f = tokio::fs::OpenOptions::new()
@@ -329,6 +344,7 @@ impl S3Store {
                     .await?;
                 f.seek(std::io::SeekFrom::Start(offset)).await?;
                 let mut stream = resp.body;
+                let mut written = 0u64;
                 loop {
                     let next = tokio::select! {
                         _ = cancel.cancelled() => return Err(AppError::Canceled(format!("transfer {transfer_id} canceled"))),
@@ -337,6 +353,7 @@ impl S3Store {
                     match next {
                         Some(chunk) => {
                             f.write_all(&chunk).await?;
+                            written += chunk.len() as u64;
                             let done = bytes_done_counter
                                 .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed)
                                 + chunk.len() as u64;
@@ -352,6 +369,9 @@ impl S3Store {
                     }
                 }
                 f.flush().await?;
+                if written != length {
+                    return Err(AppError::S3(format!("get_object_parallel: part at {offset} has {written} bytes, expected {length}")));
+                }
 
                 Ok::<_, AppError>(())
             }
