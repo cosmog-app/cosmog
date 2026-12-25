@@ -16,7 +16,10 @@
 
 <div align="center">
 
-![Cosmog preview](docs/preview.gif)
+<img src="docs/preview.gif" width="76%" alt="Cosmog on desktop: dashboard, file preview, upload, download, copy, tags, search and settings" />
+<img src="docs/preview-phone.gif" width="21%" alt="The same tour on an Android phone" />
+
+<sub>The same app on desktop and Android</sub>
 
 </div>
 
@@ -24,29 +27,40 @@
 
 ## What you can do
 
-- 🗂️ **Browse** buckets and folders with fast column navigation
+### Files
+
+- 🗂️ **Browse** buckets and folders with fast column navigation, or switch to a list
 - 📤 **Upload and download** with a background queue, progress tracking, and retry
-- 📁 **Upload whole folders** with a pre-upload summary, overwrite check, and resume after restart
-- 📥 **Download whole folders** or selected files, with a summary to accept first, skip or overwrite, cancel, and resume after restart
+- 📁 **Upload whole folders** with a summary first, an overwrite check, and resume after restart
+- 📥 **Download whole folders** or selected files: accept a summary, skip or overwrite, cancel, and resume after restart
 - 📦 **Move and copy** files and folders to another folder, bucket, or account
-- 🏷️ **Tag files** view and edit tags where your provider supports them
-- 🗑️ **Delete** files or whole folders in one go, with progress and cancel, running in the background
-- 👁️ **Preview** images, audio, PDFs, spreadsheets, JSON, XML, text, and code without downloading
-- ✏️ **Create and edit** text based files (md, json, txt, and more, with a mime type of your choice), spreadsheets, and images (crop, rotate, flip) directly in the app
-- 🔍 **Search** across your entire bucket with full-text search
-- 📊 **Analyze** storage with per-bucket stats: size by file type, growth over time, and largest objects
+- 🗑️ **Delete** files or whole folders in the background, with progress and cancel
+- 🔍 **Search** a whole bucket by file name or path
 - 🔗 **Share** files instantly with presigned links
+
+### View and edit
+
+- 👁️ **Preview** images, audio, PDFs, spreadsheets, JSON, XML, text, and code without downloading
+- ✏️ **Create and edit** text files, spreadsheets, and images (crop, rotate, flip) directly in the app
+- 🏷️ **Tag files** where your provider supports it
 - 🕘 **Version history** see, restore, or delete older versions of a file in versioned buckets
-- ⚙️ **Bucket settings** manage versioning, CORS rules, and bucket policies where your provider supports them
+- 🧩 **Plugins** open and edit more file types, starting with [Excalidraw](#plugins) drawings (desktop only, beta)
+
+### Buckets and accounts
+
+- 👤 **Multiple accounts** and providers side by side
+- 📊 **Analyze** storage: size by file type, growth over time, and largest objects
+- ⚙️ **Bucket settings** manage versioning, CORS rules, and policies where your provider supports them
 - 🧹 **Clean up** unfinished uploads that take up hidden, billed space
-- 💾 **Back up settings** export accounts and settings to move to another device (secret keys are never included)
-- 🔒 **Encrypt** entire buckets client-side with per-bucket keys
-- 🌙 **Night Watcher** one-way backup: keep a local folder auto-synced to a bucket in the background
-- 🤖 **MCP server** let a local AI client (Claude, Cursor, and more) browse, search, and transfer your objects, safe by default (desktop only)
-- 🧩 **Plugins** open and edit more file types right from your buckets, starting with [Excalidraw](#plugins) drawings (desktop only, beta)
-- 👤 **Manage** multiple accounts and providers side by side
+- 🔒 **Encrypt** entire buckets on your device with per-bucket keys
 - 📈 **Request logs** see every S3 call the app makes, with a dashboard for volume, latency, and errors
-- 🌍 **Your language** English, 简体中文, 日本語, Español, Русский, 한국어 and Português (Brasil), picked automatically from your device
+
+### Automation and setup
+
+- 🌙 **Night Watcher** keeps a local folder backed up to a bucket, one way, in the background (beta)
+- 🤖 **MCP server** lets a local AI client (Claude, Cursor, and more) browse, search, and transfer your objects, safe by default (desktop only, beta)
+- 💾 **Back up settings** to move accounts and settings to another device (secret keys are never included)
+- 🌍 **Seven languages**, picked automatically from your device
 
 ## Why Cosmog
 
