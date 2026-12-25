@@ -167,6 +167,13 @@
   .bucket-toolbar .toolbar-actions { flex: 0 0 auto; }
 }
 
+/* default window size: path on its own row, or a folder path pushes Upload off screen */
+@media (min-width: 1121px) and (max-width: 1500px) {
+  .browse-toolbar { flex-wrap: wrap; height: auto; max-height: none; row-gap: 8px; }
+  .browse-toolbar .toolbar-left { flex: 1 1 100%; }
+  .browse-toolbar .path-bar { flex: 1 1 auto; max-width: none; }
+}
+
 /* ── view header ────────────────────────────────────────────────────────── */
 /* Layout shared with sidebar via .view-header in app-shell.css */
 
