@@ -159,7 +159,7 @@ impl Db {
                 for r in iter {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
 
@@ -188,7 +188,7 @@ impl Db {
                     )?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(incoming)
@@ -199,7 +199,7 @@ impl Db {
         self.conn
             .call(|conn| {
                 conn.execute("DELETE FROM settings", [])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(AppSettings::default())

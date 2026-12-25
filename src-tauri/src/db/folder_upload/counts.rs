@@ -62,7 +62,7 @@ impl Db {
                 c.next_due_at = conn
                     .prepare_cached("SELECT MIN(next_attempt_at) FROM folder_upload_items WHERE job_id = ?1 AND state = 'pending'")?
                     .query_row(params![job_id], |r| r.get(0))?;
-                Ok::<_, tokio_rusqlite::Error>((c, done_bytes))
+                Ok::<_, rusqlite::Error>((c, done_bytes))
             })
             .await?;
         Ok(c)

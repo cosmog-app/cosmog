@@ -142,7 +142,7 @@ impl Db {
                 for r in iter {
                     stats.largest.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(stats)
+                Ok::<_, rusqlite::Error>(stats)
             })
             .await?;
         Ok(stats)

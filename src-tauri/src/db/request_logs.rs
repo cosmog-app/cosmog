@@ -175,7 +175,7 @@ impl Db {
                         now,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -206,7 +206,7 @@ impl Db {
                     .query_map(rusqlite::params_from_iter(values), map_row)?
                     .filter_map(|r| r.map_err(|e| tracing::warn!("request_log map_row failed: {e}")).ok())
                     .collect();
-                Ok::<_, tokio_rusqlite::Error>(v)
+                Ok::<_, rusqlite::Error>(v)
             })
             .await?;
         Ok(rows)
@@ -222,7 +222,7 @@ impl Db {
                     rusqlite::params_from_iter(values),
                     |r| r.get(0),
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -245,7 +245,7 @@ impl Db {
                     params![REQUEST_LOG_MAX_ROWS],
                 )?;
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n as u64)
@@ -255,7 +255,7 @@ impl Db {
         self.conn
             .call(|conn| {
                 conn.execute("DELETE FROM request_logs", [])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -424,7 +424,7 @@ impl Db {
                 top_buckets.sort_by(|a, b| b.count.cmp(&a.count));
                 top_buckets.truncate(10);
 
-                Ok::<_, tokio_rusqlite::Error>(RequestLogStats {
+                Ok::<_, rusqlite::Error>(RequestLogStats {
                     period_days,
                     since_ts,
                     total,

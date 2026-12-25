@@ -114,7 +114,7 @@ impl Db {
                 for r in rows {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await
             .map_err(Into::into)
@@ -132,7 +132,7 @@ impl Db {
                 for r in rows {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await
             .map_err(Into::into)
@@ -145,7 +145,6 @@ impl Db {
                 let sql = format!("SELECT {WATCH_COLS} FROM nw_watch WHERE id=?1");
                 conn.query_row(&sql, params![id], row_to_watch)
                     .optional()
-                    .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -173,7 +172,6 @@ impl Db {
                     ],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -217,7 +215,7 @@ impl Db {
                     )?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await
             .map_err(Into::into)
@@ -232,7 +230,6 @@ impl Db {
                     params![id, enabled as i64],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -253,7 +250,6 @@ impl Db {
                     params![id, scan_at, error],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -265,7 +261,6 @@ impl Db {
             .call(move |conn| {
                 conn.execute("DELETE FROM nw_watch WHERE id=?1", params![id])
                     .map(|_| ())
-                    .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -286,7 +281,6 @@ impl Db {
                     row_to_file_state,
                 )
                 .optional()
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -307,7 +301,7 @@ impl Db {
                     let st = r?;
                     map.insert(st.rel_path.clone(), st);
                 }
-                Ok::<_, tokio_rusqlite::Error>(map)
+                Ok::<_, rusqlite::Error>(map)
             })
             .await
             .map_err(Into::into)
@@ -341,7 +335,6 @@ impl Db {
                     ],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -357,7 +350,6 @@ impl Db {
                     params![watch_id, rel_path],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -390,7 +382,7 @@ impl Db {
                     }
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -414,7 +406,7 @@ impl Db {
                 for r in rows {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await
             .map_err(Into::into)
@@ -429,7 +421,6 @@ impl Db {
                     params![watch_id],
                     |row| row.get(0),
                 )
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -452,7 +443,6 @@ impl Db {
                     |row| Ok((row.get(0)?, row.get(1)?)),
                 )
                 .optional()
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -490,7 +480,7 @@ impl Db {
                         updated_at=excluded.updated_at",
                     params![watch_id, rel_path, count, retry_after, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(count)
+                Ok::<_, rusqlite::Error>(count)
             })
             .await
             .map_err(Into::into)
@@ -507,7 +497,6 @@ impl Db {
                     params![watch_id, rel_path],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)

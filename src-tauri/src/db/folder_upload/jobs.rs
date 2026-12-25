@@ -103,7 +103,7 @@ impl Db {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
                     params![new.id, new.account_id, new.bucket, new.source_kind, new.source_root, new.dest_prefix, JobState::Analyzing, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -115,7 +115,7 @@ impl Db {
             .conn
             .call(move |conn| {
                 let mut stmt = conn.prepare_cached(&format!("SELECT {JOB_COLS} FROM folder_upload_jobs WHERE id = ?1"))?;
-                Ok::<_, tokio_rusqlite::Error>(stmt.query_row(params![id], map_job).optional()?)
+                Ok::<_, rusqlite::Error>(stmt.query_row(params![id], map_job).optional()?)
             })
             .await?;
         row.ok_or_else(not_found)
@@ -128,7 +128,7 @@ impl Db {
             .call(move |conn| {
                 let mut stmt = conn.prepare(&format!("SELECT {JOB_COLS} FROM folder_upload_jobs ORDER BY created_at, rowid"))?;
                 let out = stmt.query_map([], map_job)?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -151,7 +151,7 @@ impl Db {
                      AND dest_prefix = ?4 AND state IN {ACTIVE_JOB_STATES} ORDER BY created_at LIMIT 1"
                 );
                 let id = conn.query_row(&sql, params![args[0], args[1], args[2], args[3]], |r| r.get(0)).optional()?;
-                Ok::<_, tokio_rusqlite::Error>(id)
+                Ok::<_, rusqlite::Error>(id)
             })
             .await?;
         Ok(id)
@@ -180,7 +180,7 @@ impl Db {
                      WHERE id = ?1",
                     params![id, state, pause_reason, error, now, running, finished],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         if n == 0 {
@@ -210,7 +210,7 @@ impl Db {
                      WHERE id = ?1 AND state = ?7",
                     params![id, state, pause_reason, error, now, finished, from],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n > 0)
@@ -232,7 +232,7 @@ impl Db {
                     "UPDATE folder_upload_jobs SET analysis_json = ?2, total_files = ?3, total_bytes = ?4, updated_at = ?5 WHERE id = ?1",
                     params![id, analysis_json, total_files, total_bytes, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         if n == 0 {
@@ -264,7 +264,7 @@ impl Db {
                      WHERE id = ?1 AND state = 'analyzed' AND remote_state = 'done' AND remote_prefix = dest_prefix",
                     params![id_c, policy, create_dir_markers, enc_recipient, next, now, running],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         if n == 0 {
@@ -284,7 +284,7 @@ impl Db {
                     "UPDATE folder_upload_jobs SET enc_recipient = ?2, updated_at = ?3 WHERE id = ?1",
                     params![id, recipient, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -300,7 +300,7 @@ impl Db {
                 tx.execute("DELETE FROM transfers WHERE job_id = ?1 AND upload_id IS NULL", params![id])?;
                 tx.execute("DELETE FROM folder_upload_jobs WHERE id = ?1", params![id])?;
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -322,7 +322,7 @@ impl Db {
                     n += tx.execute("DELETE FROM folder_upload_jobs WHERE id = ?1", params![id])?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -350,7 +350,7 @@ impl Db {
                     tx.execute("DELETE FROM folder_upload_jobs WHERE id = ?1", params![id])?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(ids.len())
+                Ok::<_, rusqlite::Error>(ids.len())
             })
             .await?;
         Ok(n)

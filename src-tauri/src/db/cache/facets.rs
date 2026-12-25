@@ -35,7 +35,7 @@ pub(super) fn compute_facets(
     scope: &SearchScope,
     filters: &SearchFilters,
     tm: TextMatch,
-) -> Result<Facets, tokio_rusqlite::Error> {
+) -> Result<Facets, rusqlite::Error> {
     let mut facets = Facets::default();
 
     facets.extensions =
@@ -99,7 +99,7 @@ fn facet_group(
     tm: TextMatch,
     dim: FacetDim,
     col: &str,
-) -> Result<Vec<FacetBucket>, tokio_rusqlite::Error> {
+) -> Result<Vec<FacetBucket>, rusqlite::Error> {
     let (filter_sql, mut params) = build_filter(account_id, bucket, scope, filters, Some(dim));
     let (join_sql, fts_clause) = text_match(tm, &mut params);
 
@@ -139,7 +139,7 @@ fn facet_size_buckets(
     scope: &SearchScope,
     filters: &SearchFilters,
     tm: TextMatch,
-) -> Result<Vec<FacetBucket>, tokio_rusqlite::Error> {
+) -> Result<Vec<FacetBucket>, rusqlite::Error> {
     let mut out = Vec::with_capacity(SIZE_BUCKETS.len());
     for (label, lo, hi) in SIZE_BUCKETS {
         let (filter_sql, mut params) =
@@ -171,7 +171,7 @@ fn facet_date_buckets(
     scope: &SearchScope,
     filters: &SearchFilters,
     tm: TextMatch,
-) -> Result<Vec<FacetBucket>, tokio_rusqlite::Error> {
+) -> Result<Vec<FacetBucket>, rusqlite::Error> {
     let now = Utc::now().timestamp();
     let day = 86_400;
     let ranges: &[(&str, i64)] = &[

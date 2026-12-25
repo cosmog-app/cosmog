@@ -74,7 +74,7 @@ fn transfer(id: &str, acct: &str, job: Option<&str>) -> NewTransfer {
 }
 
 async fn sql(db: &Db, q: &'static str) {
-    db.conn.call(move |c| Ok::<_, tokio_rusqlite::Error>(c.execute_batch(q)?)).await.unwrap();
+    db.conn.call(move |c| Ok::<_, rusqlite::Error>(c.execute_batch(q)?)).await.unwrap();
 }
 
 /// Runs a (successful, empty) remote check of `dest` on an analyzed job.
@@ -469,7 +469,7 @@ async fn prune_finished_keeps_newest_and_recent() {
         db.fu_set_state(id, JobState::Completed, None, None).await.unwrap();
         let at = 1_000 + i as i64 * 100;
         db.conn
-            .call(move |c| Ok::<_, tokio_rusqlite::Error>(c.execute("UPDATE folder_upload_jobs SET finished_at = ?1 WHERE id = ?2", params![at, format!("f{}", i + 1)])?))
+            .call(move |c| Ok::<_, rusqlite::Error>(c.execute("UPDATE folder_upload_jobs SET finished_at = ?1 WHERE id = ?2", params![at, format!("f{}", i + 1)])?))
             .await
             .unwrap();
     }
@@ -507,7 +507,7 @@ async fn delete_job_and_account_cascade() {
     assert!(db.fu_list_jobs().await.unwrap().is_empty());
     let left: i64 = db
         .conn
-        .call(|c| Ok::<_, tokio_rusqlite::Error>(c.query_row("SELECT COUNT(*) FROM folder_upload_items", [], |r| r.get(0))?))
+        .call(|c| Ok::<_, rusqlite::Error>(c.query_row("SELECT COUNT(*) FROM folder_upload_items", [], |r| r.get(0))?))
         .await
         .unwrap();
     assert_eq!(left, 0);
@@ -524,7 +524,7 @@ async fn job_transfer_rows_stay_out_of_the_normal_list() {
     db.conn
         .call(|c| {
             c.execute("UPDATE transfers SET upload_id = 'up', parts_json = '{\"p\":1}' WHERE id IN ('j1','u1')", [])?;
-            Ok::<_, tokio_rusqlite::Error>(c.execute("UPDATE transfers SET status = 'done'", [])?)
+            Ok::<_, rusqlite::Error>(c.execute("UPDATE transfers SET status = 'done'", [])?)
         })
         .await
         .unwrap();
@@ -587,7 +587,7 @@ async fn version_20_database_migrates_to_latest() {
                  DROP INDEX idx_transfers_job; ALTER TABLE transfers DROP COLUMN job_id;
                  DELETE FROM schema_migrations WHERE version >= 21;",
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -597,7 +597,7 @@ async fn version_20_database_migrates_to_latest() {
     let db = Db::open(&path).await.unwrap();
     let max: i64 = db
         .conn
-        .call(|c| Ok::<_, tokio_rusqlite::Error>(c.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))?))
+        .call(|c| Ok::<_, rusqlite::Error>(c.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| r.get(0))?))
         .await
         .unwrap();
     assert_eq!(max, i64::from(cosmog_lib::db::latest_schema_version()));
@@ -626,7 +626,7 @@ async fn version_21_database_migrates_to_22() {
                  ALTER TABLE folder_upload_items DROP COLUMN done_etag;
                  DELETE FROM schema_migrations WHERE version >= 22;",
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -753,7 +753,7 @@ async fn trigger_counts_match_a_full_scan() {
                 MIN(CASE WHEN state='pending' THEN next_attempt_at END),
                 COALESCE(SUM(CASE WHEN state='done' AND kind='file' THEN size END), 0)
                 FROM folder_upload_items WHERE job_id = 'j'";
-            Ok::<_, tokio_rusqlite::Error>(c.query_row(q, [], |r| {
+            Ok::<_, rusqlite::Error>(c.query_row(q, [], |r| {
                 Ok(((0..13).map(|i| r.get::<_, i64>(i)).collect::<Result<Vec<_>, _>>()?, r.get::<_, Option<i64>>(13)?, r.get::<_, i64>(14)?))
             })?)
         })
@@ -772,7 +772,7 @@ async fn trigger_counts_match_a_full_scan() {
     db.fu_delete_job("k").await.unwrap();
     let left: i64 = db
         .conn
-        .call(|c| Ok::<_, tokio_rusqlite::Error>(c.query_row("SELECT COUNT(*) FROM folder_upload_counts WHERE job_id = 'k'", [], |r| r.get(0))?))
+        .call(|c| Ok::<_, rusqlite::Error>(c.query_row("SELECT COUNT(*) FROM folder_upload_counts WHERE job_id = 'k'", [], |r| r.get(0))?))
         .await
         .unwrap();
     assert_eq!(left, 0);

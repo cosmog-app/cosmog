@@ -37,7 +37,7 @@ impl Db {
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(rows)
+                Ok::<_, rusqlite::Error>(rows)
             })
             .await?;
         Ok(rows)

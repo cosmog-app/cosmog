@@ -37,7 +37,6 @@ impl Db {
                     },
                 )
                 .optional()
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -62,7 +61,6 @@ impl Db {
                     params![account_id, bucket, salt_hex, now],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)
@@ -84,7 +82,7 @@ impl Db {
                 for r in rows {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await
             .map_err(Into::into)
@@ -100,7 +98,6 @@ impl Db {
                     params![account_id, bucket],
                 )
                 .map(|_| ())
-                .map_err(tokio_rusqlite::Error::from)
             })
             .await
             .map_err(Into::into)

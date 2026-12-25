@@ -52,7 +52,7 @@ impl Db {
                      PRAGMA cache_size = -8000; \
                      PRAGMA temp_store = MEMORY;",
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -92,7 +92,7 @@ impl Db {
                     )?;
                     tx.commit()?;
                 }
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -116,9 +116,9 @@ impl Db {
                 drop(backup);
                 // Explicit close so a failed flush surfaces instead of being dropped.
                 if let Err((_, err)) = dest_conn.close() {
-                    return Err(tokio_rusqlite::Error::from(err));
+                    return Err(err);
                 }
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())

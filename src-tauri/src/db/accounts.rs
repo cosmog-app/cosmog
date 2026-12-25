@@ -87,7 +87,7 @@ impl Db {
                         to_insert.updated_at,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(acct)
@@ -105,7 +105,7 @@ impl Db {
                 for row in iter {
                     out.push(row?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -121,7 +121,7 @@ impl Db {
                     "SELECT id, name, protocol, endpoint, region, access_key_id, addressing_style, created_at, updated_at FROM accounts WHERE id = ?1",
                 )?;
                 let row = stmt.query_row(params![id], map_row).optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         row.ok_or_else(|| AppError::NotFound(not_found_msg))
@@ -157,7 +157,7 @@ impl Db {
                         merged.id,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(merged)
+                Ok::<_, rusqlite::Error>(merged)
             })
             .await
             .map_err(Into::into)
@@ -169,7 +169,7 @@ impl Db {
             .conn
             .call(move |conn| {
                 let n = conn.execute("DELETE FROM accounts WHERE id = ?1", params![id])?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         if affected == 0 {

@@ -118,7 +118,7 @@ impl Db {
                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11)",
                     params![j.id, j.account_id, j.bucket, j.name, j.root, j.on_existing, SAVING, j.files, j.bytes, j.created_at, j.mount],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -139,7 +139,7 @@ impl Db {
                     }
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -150,7 +150,7 @@ impl Db {
         self.conn
             .call(move |conn| {
                 let sql = format!("SELECT {JOB_COLS} FROM bulk_download_jobs WHERE id = ?1 AND state IN ('running','paused')");
-                Ok::<_, tokio_rusqlite::Error>(conn.query_row(&sql, params![id], map_job).optional()?)
+                Ok::<_, rusqlite::Error>(conn.query_row(&sql, params![id], map_job).optional()?)
             })
             .await?
             .ok_or_else(not_found)
@@ -163,7 +163,7 @@ impl Db {
             .call(|conn| {
                 let sql = format!("SELECT {JOB_COLS} FROM bulk_download_jobs WHERE state IN ('running','paused') ORDER BY created_at DESC, rowid DESC");
                 let out = conn.prepare(&sql)?.query_map([], map_job)?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -176,7 +176,7 @@ impl Db {
             .call(|conn| {
                 let mut st = conn.prepare("SELECT DISTINCT root FROM bulk_download_jobs WHERE state != ?1")?;
                 let out = st.query_map(params![DISCARDED], |r| r.get(0))?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -191,7 +191,7 @@ impl Db {
                     "UPDATE bulk_download_jobs SET state = ?2, error = ?3, updated_at = ?4 WHERE id = ?1 AND state != ?5",
                     params![id, state, error, now, DISCARDED],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -208,7 +208,7 @@ impl Db {
                     "UPDATE bulk_download_jobs SET state = ?2, error = NULL, updated_at = ?3 WHERE id = ?1 AND state = ?4",
                     params![id, PAUSED, now, RUNNING],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n > 0)
@@ -235,7 +235,7 @@ impl Db {
                     )?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -251,7 +251,7 @@ impl Db {
                     tx.execute("UPDATE bulk_download_jobs SET files = files - 1, bytes = bytes - ?2 WHERE id = ?1", params![id, size])?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -263,7 +263,7 @@ impl Db {
             .call(move |conn| {
                 conn.prepare_cached("UPDATE bulk_download_items SET wrote = ?3 WHERE job_id = ?1 AND key = ?2")?
                     .execute(params![id, key, stamp])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -278,7 +278,7 @@ impl Db {
                 let sql = format!("SELECT {ITEM_COLS} FROM bulk_download_items WHERE job_id = ?1 AND key > ?2 ORDER BY key LIMIT ?3");
                 let mut st = conn.prepare_cached(&sql)?;
                 let out = st.query_map(params![id, after.unwrap_or_default(), limit], map_item)?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -312,7 +312,7 @@ impl Db {
                         out.push((row, item.clone()));
                     }
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(out)
@@ -335,7 +335,7 @@ impl Db {
                     if n < DELETE_BATCH {
                         conn.execute("DELETE FROM bulk_download_jobs WHERE id = ?1", params![id])?;
                     }
-                    Ok::<_, tokio_rusqlite::Error>(n == DELETE_BATCH)
+                    Ok::<_, rusqlite::Error>(n == DELETE_BATCH)
                 })
                 .await?;
             if !left {
@@ -349,7 +349,7 @@ impl Db {
         self.conn
             .call(|conn| {
                 conn.execute("UPDATE bulk_download_jobs SET state = ?1 WHERE state = ?2", params![DISCARDED, SAVING])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -361,7 +361,7 @@ impl Db {
             .call(|conn| {
                 let mut st = conn.prepare("SELECT id FROM bulk_download_jobs WHERE state = ?1")?;
                 let out = st.query_map(params![DISCARDED], |r| r.get(0))?.collect::<Result<_, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         for id in ids {

@@ -44,7 +44,7 @@ impl Db {
                         params![u.name, u.region, u.addressing_style, now, u.id, u.if_endpoint, u.if_access_key_id],
                     )?;
                     if n != 1 {
-                        return Ok::<_, tokio_rusqlite::Error>(false);
+                        return Ok::<_, rusqlite::Error>(false);
                     }
                 }
                 for (k, v) in &settings {

@@ -234,7 +234,7 @@ impl Db {
                         r.job_id,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(row)
@@ -249,7 +249,7 @@ impl Db {
                     "SELECT {COLS_HEAD}, parts_json, {COLS_TAIL} FROM transfers WHERE id = ?1"
                 ))?;
                 let row = stmt.query_row(params![id], map_row).optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         row.ok_or_else(|| AppError::NotFound("transfer".into()))
@@ -275,7 +275,7 @@ impl Db {
                     let iter = stmt.query_map([], map_row)?;
                     for r in iter { out.push(r?); }
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -294,7 +294,7 @@ impl Db {
                 let out: Vec<String> = stmt
                     .query_map(params![account_id], |row| row.get(0))?
                     .collect::<Result<_, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(ids)
@@ -316,7 +316,7 @@ impl Db {
                 let out: Vec<String> = stmt
                     .query_map(params![account_id, bucket], |row| row.get(0))?
                     .collect::<Result<_, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(ids)
@@ -337,7 +337,7 @@ impl Db {
                     "UPDATE transfers SET status = ?1, error = ?2, updated_at = ?3 WHERE id = ?4",
                     params![status_s, error, now, id],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -352,7 +352,7 @@ impl Db {
                     "UPDATE transfers SET bytes_done = ?1, bytes_total = COALESCE(?2, bytes_total), updated_at = ?3 WHERE id = ?4",
                     params![bytes_done, bytes_total, now, id],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -374,7 +374,7 @@ impl Db {
                     "UPDATE transfers SET upload_id = COALESCE(?1, upload_id), parts_json = ?2, updated_at = ?3 WHERE id = ?4",
                     params![upload_id, parts_json, now, id],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -389,7 +389,7 @@ impl Db {
                     "UPDATE transfers SET upload_id = NULL, parts_json = NULL, updated_at = ?1 WHERE id = ?2",
                     params![now, id],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -407,7 +407,7 @@ impl Db {
                 let out = stmt
                     .query_map([], map_row)?
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -428,7 +428,7 @@ impl Db {
                      )",
                     params![keep],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -438,7 +438,7 @@ impl Db {
         let id = id.to_string();
         let n = self.conn.call(move |conn| {
             let n = conn.execute("DELETE FROM transfers WHERE id = ?1", params![id])?;
-            Ok::<_, tokio_rusqlite::Error>(n)
+            Ok::<_, rusqlite::Error>(n)
         }).await?;
         if n == 0 {
             return Err(AppError::NotFound("transfer".into()));
@@ -458,7 +458,7 @@ impl Db {
                      WHERE status IN ('active','pending')",
                     params![now, reaped_error("orphaned at startup")],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -474,7 +474,7 @@ impl Db {
                      WHERE origin='bulk' AND status IN ('active','pending','failed') AND local_path LIKE 'content://%'",
                 )?;
                 let rows = st.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(rows)
+                Ok::<_, rusqlite::Error>(rows)
             })
             .await?;
         Ok(v)
@@ -493,7 +493,7 @@ impl Db {
                      WHERE status IN ('active','pending') AND origin=?2",
                     params![now, origin, reaped_error("app closed")],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -512,7 +512,7 @@ impl Db {
                      WHERE id=?2 AND status IN ('active','pending')",
                     params![now, id],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n > 0)
@@ -525,7 +525,7 @@ impl Db {
                 "DELETE FROM transfers WHERE status IN ('done', 'canceled', 'failed') AND job_id IS NULL",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(n)
+            Ok::<_, rusqlite::Error>(n)
         }).await?;
         Ok(n)
     }
@@ -542,7 +542,7 @@ impl Db {
                 let out = stmt
                     .query_map(params![job_id], map_row)?
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -558,7 +558,7 @@ impl Db {
                      WHERE job_id IS NOT NULL AND job_id NOT IN (SELECT id FROM folder_upload_jobs)"
                 ))?;
                 let out = stmt.query_map([], map_row)?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -581,7 +581,7 @@ impl Db {
                     }
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)

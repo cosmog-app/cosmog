@@ -47,7 +47,7 @@ impl Db {
                         })
                     })?
                     .collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(rows)
+                Ok::<_, rusqlite::Error>(rows)
             })
             .await?;
         Ok(rows)
@@ -68,7 +68,7 @@ impl Db {
                         key_id = NULL, sha256 = NULL, prev_version = NULL",
                     params![id, version, source, json, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -79,7 +79,7 @@ impl Db {
         let n = self
             .conn
             .call(move |c| {
-                Ok::<_, tokio_rusqlite::Error>(
+                Ok::<_, rusqlite::Error>(
                     c.execute("UPDATE plugins SET enabled = ?2 WHERE id = ?1", params![id, enabled as i64])?,
                 )
             })
@@ -92,7 +92,7 @@ impl Db {
         self.conn
             .call(move |c| {
                 c.execute("DELETE FROM plugins WHERE id = ?1", params![id])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -125,7 +125,7 @@ impl Db {
                         prev_version = excluded.prev_version",
                     params![id, version, json, s.key_id, s.sha256, now, s.prev_version],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -140,7 +140,7 @@ impl Db {
             .call(move |c| {
                 let mut st = c.prepare("SELECT version FROM plugin_version_floor WHERE id = ?1")?;
                 let mut rows = st.query(params![id])?;
-                Ok::<_, tokio_rusqlite::Error>(match rows.next()? {
+                Ok::<_, rusqlite::Error>(match rows.next()? {
                     Some(r) => Some(r.get::<_, String>(0)?),
                     None => None,
                 })
@@ -159,7 +159,7 @@ impl Db {
                      ON CONFLICT(id) DO UPDATE SET version = excluded.version",
                     params![id, version],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -178,7 +178,7 @@ impl Db {
                      WHERE id = ?1 AND source = 'registry'",
                     params![id, version, json, now, prev],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())

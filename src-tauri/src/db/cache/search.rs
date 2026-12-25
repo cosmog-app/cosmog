@@ -275,7 +275,7 @@ impl Db {
                 let tm = TextMatch { fts: fts.as_deref(), likes: &short_like_terms };
                 let facets = compute_facets(conn, &account_id, &bucket, &scope, &filters, tm)?;
 
-                Ok::<SearchResult, tokio_rusqlite::Error>(SearchResult {
+                Ok::<SearchResult, rusqlite::Error>(SearchResult {
                     objects,
                     total,
                     facets,

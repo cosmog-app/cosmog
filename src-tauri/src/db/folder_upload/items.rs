@@ -151,7 +151,7 @@ impl Db {
                     }
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -204,7 +204,7 @@ impl Db {
                     |r| r.get(0),
                 )?;
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(Some(Some(n)))
+                Ok::<_, rusqlite::Error>(Some(Some(n)))
             })
             .await?;
         match n {
@@ -248,7 +248,7 @@ impl Db {
                     n = Some(c);
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         n.ok_or_else(|| AppError::Canceled("remote check superseded".into()))
@@ -395,7 +395,7 @@ impl Db {
             .call(move |conn| {
                 let sql = format!("SELECT COUNT(*) FROM folder_upload_items WHERE job_id = ?1 {where_}");
                 let n: i64 = conn.query_row(&sql, params![job], |r| r.get(0))?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         let rows = self
@@ -431,7 +431,7 @@ impl Db {
                      WHERE job_id = ?1 AND instr(rel_path, '/') > 0 AND state != 'excluded'",
                 )?;
                 let out = stmt.query_map(params![job_id], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -441,7 +441,7 @@ impl Db {
         let job_id = job_id.to_string();
         let r = self
             .conn
-            .call(move |conn| Ok::<_, tokio_rusqlite::Error>(conn.query_row(sql, params![job_id], |r| Ok((r.get(0)?, r.get(1)?)))?))
+            .call(move |conn| Ok::<_, rusqlite::Error>(conn.query_row(sql, params![job_id], |r| Ok((r.get(0)?, r.get(1)?)))?))
             .await?;
         Ok(r)
     }
@@ -467,7 +467,7 @@ impl Db {
             .conn
             .call(move |conn| {
                 let sql = format!("UPDATE folder_upload_items SET updated_at = ?2, {set_where}");
-                Ok::<_, tokio_rusqlite::Error>(conn.execute(&sql, params![job_id, now])?)
+                Ok::<_, rusqlite::Error>(conn.execute(&sql, params![job_id, now])?)
             })
             .await?;
         Ok(n as i64)
@@ -483,7 +483,7 @@ impl Db {
             .call(move |conn| {
                 let sql = format!("UPDATE folder_upload_items SET {set}, updated_at = ?1 WHERE job_id = ?2 AND seq = ?3");
                 let mut stmt = conn.prepare_cached(&sql)?;
-                Ok::<_, tokio_rusqlite::Error>(stmt.execute(params_from_iter(args))?)
+                Ok::<_, rusqlite::Error>(stmt.execute(params_from_iter(args))?)
             })
             .await?;
         if n == 0 {
@@ -502,7 +502,7 @@ impl Db {
             .call(move |conn| {
                 let mut stmt = conn.prepare_cached(&sql)?;
                 let out = stmt.query_map(params_from_iter(args), map_item)?.collect::<Result<Vec<_>, _>>()?;
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)

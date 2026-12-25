@@ -67,7 +67,7 @@ impl Db {
                         now,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -149,7 +149,7 @@ impl Db {
                     }
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(rows.len())
+                Ok::<_, rusqlite::Error>(rows.len())
             })
             .await?;
         Ok(count)
@@ -170,7 +170,7 @@ impl Db {
                     "DELETE FROM cached_objects WHERE account_id = ?1 AND bucket = ?2 AND key = ?3",
                     params![account_id, bucket, key],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -195,7 +195,7 @@ impl Db {
                 let row = stmt
                     .query_row(params![account_id, bucket, key], row_to_cached)
                     .optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         Ok(row)
@@ -240,7 +240,7 @@ impl Db {
                         )?;
                     }
                 }
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -286,7 +286,7 @@ impl Db {
                         )?
                     }
                 };
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n)
@@ -353,7 +353,7 @@ impl Db {
                         params![account_id, bucket, key],
                     )?;
                 }
-                Ok::<_, tokio_rusqlite::Error>(removed)
+                Ok::<_, rusqlite::Error>(removed)
             })
             .await?;
         Ok(n)

@@ -86,7 +86,7 @@ impl Db {
                         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                     })
                     .optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         Ok(row.map(|(id, lb, cb, ts)| AccountCapabilities {
@@ -116,7 +116,7 @@ impl Db {
                         probed_at = excluded.probed_at",
                     params![account_id, lb, cb, probed_at],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -150,7 +150,7 @@ impl Db {
                         ))
                     })
                     .optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         Ok(row.map(|(hb, lo, gv, gl, lpr, lpa, ldr, lda, pa)| BucketCapabilities {
@@ -201,7 +201,7 @@ impl Db {
                         c.probed_at,
                     ],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -233,7 +233,7 @@ impl Db {
                         {at_col} = excluded.{at_col}"
                 );
                 conn.execute(&sql, params![account_id, bucket, state_str, now])?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())

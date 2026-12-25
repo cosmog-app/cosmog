@@ -36,7 +36,7 @@ impl Db {
                     )?;
                 }
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(gen)
+                Ok::<_, rusqlite::Error>(gen)
             })
             .await?;
         Ok(gen)
@@ -66,7 +66,7 @@ impl Db {
                      WHERE id = ?1 AND dest_prefix = ?2 AND remote_gen = ?8 AND state = 'analyzed'",
                     params![id, prefix, state, existing, bytes, versioning, now, gen],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await?;
         Ok(n > 0)

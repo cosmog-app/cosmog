@@ -372,7 +372,7 @@ fn a_missing_destination_or_bucket_refuses_and_keeps_the_job() {
         {
             let set = |mount: Option<String>| {
                 let conn = app.db.conn.clone();
-                async move { conn.call(move |c| Ok::<_, tokio_rusqlite::Error>(c.execute("UPDATE bulk_download_jobs SET mount = ?1", [mount])?)).await.unwrap() }
+                async move { conn.call(move |c| Ok::<_, rusqlite::Error>(c.execute("UPDATE bulk_download_jobs SET mount = ?1", [mount])?)).await.unwrap() }
             };
             let real = app.db.bd_get_job(JOB).await.unwrap().mount;
             set(Some(w.dest.to_string_lossy().into_owned())).await;

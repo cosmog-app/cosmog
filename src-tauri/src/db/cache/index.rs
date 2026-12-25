@@ -29,7 +29,7 @@ impl Db {
                      ON CONFLICT(account_id, bucket, prefix) DO UPDATE SET synced_at = 0",
                     params![account_id, bucket, prefix],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -48,7 +48,7 @@ impl Db {
                      ON CONFLICT(account_id, bucket, prefix) DO UPDATE SET synced_at = excluded.synced_at",
                     params![account_id, bucket, prefix, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -72,7 +72,7 @@ impl Db {
                 let v: Option<i64> = stmt
                     .query_row(params![account_id, bucket, prefix], |row| row.get(0))
                     .optional()?;
-                Ok::<_, tokio_rusqlite::Error>(v)
+                Ok::<_, rusqlite::Error>(v)
             })
             .await?;
         Ok(v)
@@ -96,7 +96,7 @@ impl Db {
                         Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?))
                     })
                     .optional()?;
-                Ok::<_, tokio_rusqlite::Error>(row)
+                Ok::<_, rusqlite::Error>(row)
             })
             .await?;
         Ok(match row {
@@ -135,7 +135,7 @@ impl Db {
                      ON CONFLICT(account_id, bucket) DO UPDATE SET auto_reindex_secs = excluded.auto_reindex_secs",
                     params![account_id, bucket, secs],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -163,7 +163,7 @@ impl Db {
                 for r in iter {
                     out.push(r?);
                 }
-                Ok::<_, tokio_rusqlite::Error>(out)
+                Ok::<_, rusqlite::Error>(out)
             })
             .await?;
         Ok(rows)
@@ -188,7 +188,7 @@ impl Db {
                         scan_started_at = excluded.scan_started_at",
                     params![account_id, bucket, now],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -210,7 +210,7 @@ impl Db {
                     "UPDATE bucket_index SET scan_continuation = ?1 WHERE account_id = ?2 AND bucket = ?3 AND enabled = 1",
                     params![continuation, account_id, bucket],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -229,7 +229,7 @@ impl Db {
                     "UPDATE bucket_index SET scan_continuation = NULL, scan_started_at = NULL WHERE account_id = ?1 AND bucket = ?2",
                     params![account_id, bucket],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -251,7 +251,7 @@ impl Db {
                      ON CONFLICT(account_id, bucket) DO UPDATE SET enabled = excluded.enabled",
                     params![account_id, bucket, val],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -278,7 +278,7 @@ impl Db {
                         enabled = 1",
                     params![account_id, bucket, now, count],
                 )?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -309,7 +309,7 @@ impl Db {
                     params![account_id, bucket],
                 )?;
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())
@@ -332,7 +332,7 @@ impl Db {
                                   SELECT rowid FROM cached_objects
                                    WHERE account_id = ?1 AND bucket = ?2
                                    LIMIT ?3)",
-                            params![account_id, bucket, CHUNK],
+                            params![account_id, bucket, CHUNK as i64],
                         )?;
                         if deleted < CHUNK {
                             break;
@@ -351,7 +351,7 @@ impl Db {
                     params![account_id, bucket],
                 )?;
                 tx.commit()?;
-                Ok::<_, tokio_rusqlite::Error>(())
+                Ok::<_, rusqlite::Error>(())
             })
             .await?;
         Ok(())

@@ -28,7 +28,7 @@ async fn multibyte_prefix_direct_sweep_keeps_nested_rows() {
                  VALUES ('acct', 't', 's3', 'us-east-1', 'k', 'path', 0, 0)",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -100,7 +100,7 @@ async fn prefix_range_handles_unicode_and_like_metachars() {
                  VALUES ('acct', 't', 's3', 'us-east-1', 'k', 'path', 0, 0)",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -141,7 +141,7 @@ async fn prefix_sweep_is_case_sensitive() {
                  VALUES ('acct', 't', 's3', 'us-east-1', 'k', 'path', 0, 0)",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -191,7 +191,7 @@ async fn fts_update_trigger_guards_non_key_columns() {
                  VALUES ('acct', 't', 's3', 'us-east-1', 'k', 'path', 0, 0)",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -220,7 +220,7 @@ async fn fts_update_trigger_guards_non_key_columns() {
         db.conn
             .call(move |conn| {
                 let n: i64 = conn.query_row(&sql, [], |row| row.get(0))?;
-                Ok::<_, tokio_rusqlite::Error>(n)
+                Ok::<_, rusqlite::Error>(n)
             })
             .await
             .unwrap()
@@ -232,7 +232,7 @@ async fn fts_update_trigger_guards_non_key_columns() {
         .call(|conn| {
             conn.execute("UPDATE cached_objects SET seen = 0 WHERE account_id = 'acct'", [])?;
             conn.execute("UPDATE cached_objects SET seen = 1 WHERE account_id = 'acct'", [])?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();
@@ -246,7 +246,7 @@ async fn fts_update_trigger_guards_non_key_columns() {
                   WHERE account_id = 'acct'",
                 [],
             )?;
-            Ok::<_, tokio_rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(())
         })
         .await
         .unwrap();

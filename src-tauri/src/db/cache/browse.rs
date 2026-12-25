@@ -100,7 +100,7 @@ impl Db {
                 let has_more = files.len() > FILE_LIMIT;
                 if has_more { files.truncate(FILE_LIMIT); }
 
-                Ok::<_, tokio_rusqlite::Error>((files, subprefixes, has_more))
+                Ok::<_, rusqlite::Error>((files, subprefixes, has_more))
             })
             .await
             .map_err(Into::into)
