@@ -14,6 +14,7 @@ import { resolvedTheme } from "../../state/theme";
 import { autoPreview } from "../../state/settings";
 import { mimeForExt, extForMime, isTextMime, TEXT_EXTS } from "../../utils/textTypes";
 import { extOf } from "../../utils/fmt";
+import { isPlainHttp } from "../../utils/plainHttp";
 import { IMAGE_EXTS, SHEET_EXTS, PDF_EXTS, AUDIO_EXTS, isDotEnvName, editorExtOf, decodeUtf8 } from "./helpers";
 import { PdfPreview } from "./preview/PdfModal";
 
@@ -109,12 +110,13 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
   });
   const EDIT_MAX = 10 * 1024 * 1024;
   const tooBig = () => props.obj.size > EDIT_MAX;
-  // Encrypted images decrypt whole into a Blob URL; cap auto-load so a large
-  // ciphertext can't balloon the webview (user can still force via Load preview).
-  const ENCRYPTED_IMAGE_AUTOLOAD_MAX = 8 * 1024 * 1024;
+  // Encrypted and plain-http images load whole into a Blob URL; cap auto-load so a
+  // large one can't balloon the webview (user can still force via Load preview).
+  const viaBackend = () => !!props.encrypted || isPlainHttp(props.obj.account_id);
+  const BLOB_IMAGE_AUTOLOAD_MAX = 8 * 1024 * 1024;
   const imageAutoLoad = () =>
     isImage() && autoPreview() &&
-    !(props.encrypted && props.obj.size > ENCRYPTED_IMAGE_AUTOLOAD_MAX);
+    !(viaBackend() && props.obj.size > BLOB_IMAGE_AUTOLOAD_MAX);
   const textAutoLoad = () => isText() && autoPreview() && props.obj.size <= 512 * 1024;
 
   createEffect(() => { void props.obj.key; setLoadRequested(false); setExpanded(false); setEditOpen(false); setEditSrc(null); });
@@ -137,18 +139,18 @@ export function PreviewPane(props: { obj: CachedObjectMeta; onClose: () => void;
   let imgSeq = 0;
   let disposed = false;
 
-  // Presigned URL normally; blob URL for SVG + encrypted buckets. Wait until
+  // Presigned URL normally; blob URL for SVG, encrypted buckets and http endpoints. Wait until
   // encStatus resolves or it fires with encrypted=undefined (wrong path) + refetch.
   const [imgUrl] = createResource(
     () => {
       if (props.encrypted === undefined) return null;
       if (!isImage()) return null;
       if (!(imageAutoLoad() || loadRequested())) return null;
-      return { k: props.obj.key, a: props.obj.account_id, b: props.obj.bucket, x: ext(), enc: props.encrypted, r: (props.reloadToken ?? 0) + imgReload() };
+      return { k: props.obj.key, a: props.obj.account_id, b: props.obj.bucket, x: ext(), blob: viaBackend(), r: (props.reloadToken ?? 0) + imgReload() };
     },
-    async ({ a, b, k, x, enc }) => {
+    async ({ a, b, k, x, blob: whole }) => {
       const seq = ++imgSeq;
-      if (x === "svg" || enc) {
+      if (x === "svg" || whole) {
         // Listed size can be stale after an overwrite; never cap below the default.
         const maxBytes = Math.max(props.obj.size + 64, 20 * 1024 * 1024);
         const r = await previewObject(a, b, k, maxBytes);

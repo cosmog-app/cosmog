@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "code {code}",
   "preview.audio.mediaDetail": "{error}: {message}",
   "preview.audio.encTooLarge": "Encrypted audio too large to play in-app ({size}). Download it instead.",
+  "preview.audio.tooLarge": "Audio too large to play in-app ({size}). Download it instead.",
   "preview.audio.encNote": "Encrypted audio ({size}). Decrypts whole into memory.",
   "preview.audio.load": "Load audio",
   "preview.audio.failed": "Playback failed",

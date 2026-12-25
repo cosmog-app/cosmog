@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "代码 {code}",
   "preview.audio.mediaDetail": "{error}：{message}",
   "preview.audio.encTooLarge": "加密音频太大（{size}），无法在应用内播放。请改为下载。",
+  "preview.audio.tooLarge": "音频太大（{size}），无法在应用内播放。请改为下载。",
   "preview.audio.encNote": "加密音频（{size}）。将整体解密到内存中。",
   "preview.audio.load": "加载音频",
   "preview.audio.failed": "播放失败",

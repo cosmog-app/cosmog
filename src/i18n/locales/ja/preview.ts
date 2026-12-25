@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "コード {code}",
   "preview.audio.mediaDetail": "{error}：{message}",
   "preview.audio.encTooLarge": "暗号化された音声が大きすぎるため（{size}）、アプリ内で再生できません。代わりにダウンロードしてください。",
+  "preview.audio.tooLarge": "音声が大きすぎるため（{size}）、アプリ内で再生できません。代わりにダウンロードしてください。",
   "preview.audio.encNote": "暗号化された音声（{size}）。全体がメモリ上で復号されます。",
   "preview.audio.load": "音声を読み込む",
   "preview.audio.failed": "再生に失敗しました",

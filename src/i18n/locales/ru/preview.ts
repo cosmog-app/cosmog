@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "код {code}",
   "preview.audio.mediaDetail": "{error}: {message}",
   "preview.audio.encTooLarge": "Зашифрованное аудио слишком большое для воспроизведения в приложении ({size}). Скачайте его.",
+  "preview.audio.tooLarge": "Аудио слишком большое для воспроизведения в приложении ({size}). Скачайте его.",
   "preview.audio.encNote": "Зашифрованное аудио ({size}). Расшифровывается целиком в памяти.",
   "preview.audio.load": "Загрузить аудио",
   "preview.audio.failed": "Не удалось воспроизвести",

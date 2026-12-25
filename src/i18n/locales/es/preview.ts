@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "código {code}",
   "preview.audio.mediaDetail": "{error}: {message}",
   "preview.audio.encTooLarge": "El audio cifrado es demasiado grande para reproducirlo en la app ({size}). Descárgalo en su lugar.",
+  "preview.audio.tooLarge": "El audio es demasiado grande para reproducirlo en la app ({size}). Descárgalo en su lugar.",
   "preview.audio.encNote": "Audio cifrado ({size}). Se descifra completo en memoria.",
   "preview.audio.load": "Cargar audio",
   "preview.audio.failed": "Error de reproducción",

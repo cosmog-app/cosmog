@@ -4,6 +4,7 @@ import { formatBytes } from "../../../utils/fmt";
 import { t } from "../../../i18n";
 import { IconEye, IconPlay, IconPause, IconVolume, IconMute } from "../../../utils/icons";
 import { extOf } from "../../../utils/fmt";
+import { isPlainHttp } from "../../../utils/plainHttp";
 import type { CachedObjectMeta } from "../../../types";
 import Spinner from "../../../utils/Spinner";
 
@@ -30,6 +31,8 @@ function describeMediaError(e: MediaError | null): string {
 // Encrypted audio can't be range-streamed: playing decrypts the whole object
 // into an in-memory Blob. Past this cap we refuse and point at Download.
 const ENCRYPTED_HARD_MAX = 100 * 1024 * 1024;
+// Unencrypted reads through the backend stop at its preview cap.
+const HTTP_MAX = 32 * 1024 * 1024;
 
 function fmtTime(s: number): string {
   if (!isFinite(s) || s < 0) return "0:00";
@@ -40,13 +43,14 @@ function fmtTime(s: number): string {
 
 export function AudioPreview(props: { obj: CachedObjectMeta; encrypted?: boolean }) {
   const [armed, setArmed] = createSignal(false);
-  const encTooBig = () => !!props.encrypted && props.obj.size > ENCRYPTED_HARD_MAX;
+  const whole = () => !!props.encrypted || isPlainHttp(props.obj.account_id);
+  const tooBig = () => whole() && props.obj.size > (props.encrypted ? ENCRYPTED_HARD_MAX : HTTP_MAX);
 
   // Unencrypted streams from a presigned URL (preload="none" defers the fetch).
-  // Encrypted must decrypt whole up front, gated behind an explicit Load click.
+  // Encrypted or plain-http files load whole up front, gated behind an explicit Load click.
   const shouldLoad = () => {
     if (props.encrypted === undefined) return false;
-    if (props.encrypted) return armed() && !encTooBig();
+    if (whole()) return armed() && !tooBig();
     return true;
   };
 
@@ -57,11 +61,11 @@ export function AudioPreview(props: { obj: CachedObjectMeta; encrypted?: boolean
   const [src] = createResource(
     () =>
       shouldLoad()
-        ? { a: props.obj.account_id, b: props.obj.bucket, k: props.obj.key, enc: props.encrypted }
+        ? { a: props.obj.account_id, b: props.obj.bucket, k: props.obj.key, blob: whole() }
         : null,
-    async ({ a, b, k, enc }) => {
+    async ({ a, b, k, blob: full }) => {
       const seq = ++fetchSeq;
-      if (enc) {
+      if (full) {
         const maxBytes = props.obj.size > 0 ? props.obj.size + 64 : ENCRYPTED_HARD_MAX;
         const r = await previewObject(a, b, k, maxBytes);
         if (disposed || seq !== fetchSeq || props.obj.key !== k) return "";
@@ -126,7 +130,7 @@ export function AudioPreview(props: { obj: CachedObjectMeta; encrypted?: boolean
     if (audio) { audio.pause(); audio.currentTime = 0; }
     // Tear down the latched player when the new track won't auto-load, else the
     // previous UI + blob linger. Don't read armed() here: arming would retrigger.
-    if (props.encrypted !== false) {
+    if (props.encrypted !== false || whole()) {
       if (priorBlob) { URL.revokeObjectURL(priorBlob); priorBlob = null; }
       setDisplaySrc(null);
     }
@@ -225,16 +229,18 @@ export function AudioPreview(props: { obj: CachedObjectMeta; encrypted?: boolean
 
   return (
     <div class="preview-audio">
-      <Show when={encTooBig()}>
+      <Show when={tooBig()}>
         <span class="muted text-xs preview-audio-note">
-          {t("preview.audio.encTooLarge", { size: formatBytes(props.obj.size) })}
+          {t(props.encrypted ? "preview.audio.encTooLarge" : "preview.audio.tooLarge", { size: formatBytes(props.obj.size) })}
         </span>
       </Show>
-      <Show when={props.encrypted && !encTooBig() && !armed()}>
+      <Show when={whole() && !tooBig() && !armed()}>
         <div class="preview-load-hint">
-          <span class="muted text-xs">
-            {t("preview.audio.encNote", { size: formatBytes(props.obj.size) })}
-          </span>
+          <Show when={props.encrypted}>
+            <span class="muted text-xs">
+              {t("preview.audio.encNote", { size: formatBytes(props.obj.size) })}
+            </span>
+          </Show>
           <button class="btn-secondary preview-btn-inline" onClick={() => setArmed(true)}>
             <IconEye size={15} /> {t("preview.audio.load")}
           </button>

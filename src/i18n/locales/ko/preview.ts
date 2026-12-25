@@ -41,6 +41,7 @@ export default {
   "preview.audio.mediaCode": "코드 {code}",
   "preview.audio.mediaDetail": "{error}: {message}",
   "preview.audio.encTooLarge": "암호화된 오디오가 너무 커서 앱에서 재생할 수 없어요 ({size}). 대신 다운로드해 주세요.",
+  "preview.audio.tooLarge": "오디오가 너무 커서 앱에서 재생할 수 없어요 ({size}). 대신 다운로드해 주세요.",
   "preview.audio.encNote": "암호화된 오디오 ({size}). 전체를 메모리에서 복호화해요.",
   "preview.audio.load": "오디오 불러오기",
   "preview.audio.failed": "재생에 실패했어요",
