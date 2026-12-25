@@ -3,6 +3,7 @@
 
 pub mod live_uploads;
 pub mod logging;
+pub mod lost_tags;
 pub mod region_retry;
 pub mod s3;
 

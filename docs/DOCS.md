@@ -170,7 +170,7 @@ Right-click a file, "Tags": view and edit its S3 object tags (`routes/browse/tag
 - **Failed reads** never open the editor, since saving would wipe tags nobody saw.
 - **Unsupported providers:** the backend's `unsupported` code, or an empty read where `providers.json` has `caps.tagging: "no"` (Backblaze B2 is documented to answer reads with an empty set). After a write the tags are read back; if nothing changed the save fails as `unsupported`.
 - **Encryption:** tags are never encrypted; the dialog says so on encrypted buckets.
-- **Other operations:** rename, version restore and in-app saves keep tags. Uploading over a file drops them, as S3 does. In-app saves and copies above 5 GiB replay the tags themselves and lose them silently if the tags cannot be read.
+- **Other operations:** rename, version restore and in-app saves keep tags. Uploading over a file drops them, as S3 does. In-app saves and copies above 5 GiB replay the tags themselves, as streamed moves and copies do. If the tags cannot be read or written the operation still succeeds, and `store/lost_tags.rs` sends a `tags-lost` event that `state/lostTags.ts` turns into one warning per batch. Providers without tags never warn.
 
 ## Move and Copy
 

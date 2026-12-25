@@ -372,6 +372,12 @@ export interface ObjectTag {
   value: string;
 }
 
+/** A file saved, moved or copied without the tags it may have had. */
+export interface LostTags {
+  bucket: string;
+  key: string;
+}
+
 export type TagSave = { kind: "saved" } | { kind: "changed"; current: ObjectTag[] };
 
 export interface ObjectPreview {

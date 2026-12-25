@@ -35,7 +35,7 @@ pub mod transfer;
 pub mod unfinished_uploads;
 pub mod validate;
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use crate::db::Db;
 use crate::state::AppState;
@@ -352,6 +352,20 @@ pub fn run() {
                         let _ = w.show();
                     }
                 }
+
+                let tags_handle = handle.clone();
+                let mut lost_tags = store::lost_tags::subscribe();
+                tauri::async_runtime::spawn(async move {
+                    use tokio::sync::broadcast::error::RecvError;
+                    loop {
+                        match lost_tags.recv().await {
+                            Ok(file) => { let _ = tags_handle.emit("tags-lost", file); }
+                            // Some of a burst were dropped; the rest still show the problem.
+                            Err(RecvError::Lagged(_)) => {}
+                            Err(RecvError::Closed) => break,
+                        }
+                    }
+                });
 
                 let bg_handle = handle.clone();
                 let ttl_days = settings.request_log_ttl_days as i64;

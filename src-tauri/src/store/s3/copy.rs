@@ -1,12 +1,13 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use aws_smithy_types::error::metadata::ProvideErrorMetadata;
 use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart, StorageClass};
 use futures::stream::{self, StreamExt, TryStreamExt};
 
 use super::util::canceled;
 use super::{classify_aws, S3Store};
 use crate::error::{AppError, AppResult};
-use crate::store::{ObjectMeta, PutOptions};
+use crate::store::{lost_tags, ObjectMeta, PutOptions};
 use crate::transfer::{TransferCtx, TransferEvent};
 
 // CopyObject's hard limit.
@@ -58,23 +59,30 @@ fn part_ranges(size: i64, min_part: i64) -> Vec<(i32, i64, i64)> {
 }
 
 impl S3Store {
-    /// Current tags in `x-amz-tagging` form; `None` when there are none or they cannot be read.
-    pub(super) async fn tagging_header(&self, bucket: &str, key: &str, version_id: Option<&str>) -> Option<String> {
-        let tags = self
+    /// Current tags in `x-amz-tagging` form, `None` when there are none; and whether the read
+    /// failed, so that tags may be lost.
+    pub(super) async fn tagging_header(&self, bucket: &str, key: &str, version_id: Option<&str>) -> (Option<String>, bool) {
+        let read = self
             .client
             .get_object_tagging()
             .bucket(bucket)
             .key(key)
             .set_version_id(version_id.map(str::to_string))
             .send()
-            .await
-            .ok()?;
+            .await;
+        let tags = match read {
+            Ok(t) => t,
+            Err(e) => {
+                let none = e.as_service_error().and_then(|se| se.code()) == Some("NoSuchTagSet");
+                return (None, !none && lost_tags::may_have_tags(&classify_aws("get_object_tagging", e)));
+            }
+        };
         let enc: Vec<_> = tags
             .tag_set()
             .iter()
             .map(|t| format!("{}={}", urlencoding::encode(t.key()), urlencoding::encode(t.value())))
             .collect();
-        (!enc.is_empty()).then(|| enc.join("&"))
+        ((!enc.is_empty()).then(|| enc.join("&")), false)
     }
 
     /// HEAD of one version, split into the object's facts and the options that recreate it.
@@ -164,11 +172,14 @@ impl S3Store {
         tctx: &TransferCtx,
     ) -> AppResult<()> {
         // Multipart copy does not carry metadata or tags over; replay them (tags best-effort).
-        let tagging = self.tagging_header(from.bucket, &from.meta.key, from.version_id).await;
+        let (tagging, unread) = self.tagging_header(from.bucket, &from.meta.key, from.version_id).await;
         let live = crate::store::live_uploads::register(dst_bucket, dst_key);
         let upload_id = self.create_upload(dst_bucket, dst_key, from.props, from.storage_class(), tagging).await?;
         live.set_id(&upload_id);
         let result = self.copy_parts(ctx, &from, ranges, dst_bucket, dst_key, &upload_id, tctx).await;
+        if result.is_ok() && unread {
+            lost_tags::report(dst_bucket, dst_key);
+        }
         if result.is_err() {
             // Don't leave billable orphan parts behind.
             let _ = self
@@ -275,8 +286,19 @@ mod tests {
         assert_eq!(copy_source("b", "a+b/\u{e9}", Some("x+y=")), "b/a%2Bb/%C3%A9?versionId=x%2By%3D");
     }
 
+    mod tag_proxy {
+        include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/common/tag_proxy.rs"));
+    }
+
+    fn endpoint() -> String {
+        std::env::var("MINIO_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into())
+    }
+
     async fn minio() -> Option<S3Store> {
-        let endpoint = std::env::var("MINIO_ENDPOINT").unwrap_or_else(|_| "http://localhost:9000".into());
+        minio_at(endpoint()).await
+    }
+
+    async fn minio_at(endpoint: String) -> Option<S3Store> {
         let store = S3Store::new(crate::store::s3::S3Config {
             region: "us-east-1".into(),
             endpoint: Some(endpoint),
@@ -334,5 +356,29 @@ mod tests {
             s.delete_object(&bucket, k).await.unwrap();
         }
         s.delete_bucket(&bucket).await.unwrap();
+    }
+    #[tokio::test]
+    async fn a_multipart_copy_that_cannot_read_tags_succeeds_and_is_reported() {
+        let Some(s) = minio().await else { return };
+        let bucket = format!("cosmog-mpcopy-{}", uuid::Uuid::new_v4().simple());
+        s.create_bucket(&bucket, None).await.unwrap();
+        s.put_object_bytes(&bucket, "src", "text/plain", b"body".to_vec(), Default::default()).await.unwrap();
+        s.put_object_tagging(&bucket, "src", &[crate::store::ObjectTag { key: "env".into(), value: "prod".into() }]).await.unwrap();
+        let (meta, props) = s.head_for_copy(&bucket, "src").await.unwrap();
+        let from = || CopyFrom { bucket: &bucket, version_id: None, meta: &meta, props: &props };
+        let denied = minio_at(tag_proxy::start(&endpoint(), tag_proxy::DENIED).await).await.unwrap();
+
+        let mut told = lost_tags::subscribe();
+        for (store, dst) in [(&s, "kept"), (&denied, "lost")] {
+            store.multipart_copy("t", from(), &bucket, dst, part_ranges(meta.size, MIN_PART), &TransferCtx::new("t")).await.unwrap();
+        }
+        let seen: Vec<_> = std::iter::from_fn(|| told.try_recv().ok()).filter(|l| l.bucket == bucket).map(|l| l.key).collect();
+        let tags = (s.get_object_tagging(&bucket, "kept").await.unwrap().len(), s.get_object_tagging(&bucket, "lost").await.unwrap().len());
+        for k in ["src", "kept", "lost"] {
+            s.delete_object(&bucket, k).await.unwrap();
+        }
+        s.delete_bucket(&bucket).await.unwrap();
+        assert_eq!(tags, (1, 0));
+        assert_eq!(seen, ["lost"]);
     }
 }

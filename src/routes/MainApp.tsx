@@ -52,6 +52,7 @@ import { useCloseGuard } from "./mainapp/closeGuard";
 import { openDoc, refreshPlugins } from "../state/plugins";
 import { startPluginAutoUpdate } from "../state/pluginUpdates";
 import { PluginEditor } from "../plugins/PluginEditor";
+import { watchLostTags } from "../state/lostTags";
 import { startFolderJobsPoller, movingFolderJobs } from "../state/folderJobs";
 import { isMobile } from "../utils/breakpoint";
 import { Show } from "solid-js";
@@ -285,6 +286,7 @@ export default function MainApp() {
   // Folder jobs (desktop only): notifications hook in before the shared poller's first load.
   watchFolderJobNotifications();
   startFolderJobsPoller();
+  watchLostTags();
   void resumeSavedDownloads();
   useCloseGuard();
   // The browser needs to know which files a plugin opens before the Plugins view is visited.

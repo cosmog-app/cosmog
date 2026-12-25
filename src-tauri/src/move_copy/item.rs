@@ -15,7 +15,7 @@ use crate::bulk_download::OnExisting;
 use crate::crypto;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
-use crate::store::{etag_eq, ObjectMeta, PutOptions};
+use crate::store::{etag_eq, lost_tags, ObjectMeta, PutOptions};
 use crate::transfer::{ProgressSink, TransferCtx, TransferEvent};
 
 const ATTEMPTS: u32 = 3;
@@ -235,12 +235,21 @@ impl Env<'_> {
 
     /// Best-effort: many providers have no tags.
     async fn copy_tags(&self, item: &Item) {
-        let Ok(tags) = self.src.store.get_object_tagging(&self.src.at.bucket, &item.key).await else { return };
+        let tags = match self.src.store.get_object_tagging(&self.src.at.bucket, &item.key).await {
+            Ok(t) => t,
+            Err(e) => {
+                if lost_tags::may_have_tags(&e) {
+                    lost_tags::report(&self.dst.at.bucket, &item.dst_key);
+                }
+                return;
+            }
+        };
         if tags.is_empty() {
             return;
         }
         if let Err(e) = self.dst.store.put_object_tagging(&self.dst.at.bucket, &item.dst_key, &tags).await {
             tracing::warn!("tags not copied to {}: {e}", item.dst_key);
+            lost_tags::report(&self.dst.at.bucket, &item.dst_key);
         }
     }
 

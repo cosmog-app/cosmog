@@ -60,6 +60,8 @@ struct KeptProps {
     content_language: Option<String>,
     storage_class: Option<aws_sdk_s3::types::StorageClass>,
     tagging: Option<String>,
+    /// The tags could not be read, so the overwrite may drop some.
+    tags_unread: bool,
     metadata: std::collections::HashMap<String, String>,
 }
 
@@ -122,13 +124,15 @@ impl S3Store {
                 return if e.is_not_found() { Ok(KeptProps::default()) } else { Err(e) };
             }
         };
+        let (tagging, tags_unread) = self.tagging_header(bucket, key, None).await;
         Ok(KeptProps {
             cache_control: head.cache_control().map(str::to_string),
             content_disposition: head.content_disposition().map(str::to_string),
             content_encoding: head.content_encoding().map(str::to_string),
             content_language: head.content_language().map(str::to_string),
             storage_class: head.storage_class().cloned(),
-            tagging: self.tagging_header(bucket, key, None).await,
+            tagging,
+            tags_unread,
             // Our own markers describe the old body (encryption, folder upload tag).
             metadata: head.metadata().into_iter().flatten().filter(|(k, _)| !k.starts_with("cosmog-")).map(|(k, v)| (k.clone(), v.clone())).collect(),
         })
@@ -600,14 +604,18 @@ impl ObjectStore for S3Store {
         let native = (cond.if_match.is_some() || cond.if_none_match) && !self.cond_put_unsupported.load(Relaxed);
         // Kept for one plain retry if the provider refuses the conditional headers.
         let retry = native.then(|| data.clone());
-        match self.put_bytes_once(bucket, key, content_type, data, &user_metadata, native.then_some(&cond), &keep).await {
+        let saved = match self.put_bytes_once(bucket, key, content_type, data, &user_metadata, native.then_some(&cond), &keep).await {
             Err(AppError::Unsupported(_)) if native => {
                 self.cond_put_unsupported.store(true, Relaxed);
                 let data = retry.unwrap_or_default();
                 self.put_bytes_once(bucket, key, content_type, data, &user_metadata, None, &keep).await
             }
             r => r,
+        };
+        if saved.is_ok() && keep.tags_unread {
+            crate::store::lost_tags::report(bucket, key);
         }
+        saved
     }
 
     async fn create_folder(&self, bucket: &str, prefix: &str) -> AppResult<()> {

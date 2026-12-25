@@ -6,6 +6,8 @@ mod common;
 mod hook_store;
 #[path = "common/mem_store.rs"]
 mod mem_store;
+#[path = "common/tag_proxy.rs"]
+mod tag_proxy;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -18,6 +20,8 @@ use cosmog_lib::error::{AppError, AppResult};
 use cosmog_lib::move_copy::item::Env;
 use cosmog_lib::move_copy::plan::{self, Encryption, Plan, Request, Side};
 use cosmog_lib::move_copy::{run, BucketRef, Op, Source};
+use cosmog_lib::store::lost_tags;
+use cosmog_lib::store::s3::{S3Config, S3Store};
 use cosmog_lib::store::{ObjectStore, ObjectTag, PutOptions};
 use cosmog_lib::transfer::TransferCtx;
 use cosmog_lib::unfinished_uploads::{self, UploadRef};
@@ -659,4 +663,33 @@ async fn the_unfinished_uploads_cleanup_leaves_a_running_copy_alone() {
     assert_eq!(t.get(&t.b, "big").await, Some(body));
     assert_eq!(t.get(&t.a, "big").await, None);
     t.done().await;
+}
+
+/// The copy is streamed here, so the app itself has to carry the tags.
+#[tokio::test]
+#[serial_test::serial]
+async fn a_move_that_cannot_read_tags_still_finishes_and_reports_the_file() {
+    require_minio!();
+    let mut t = T::new().await;
+    t.put(&t.a, "k", b"body").await;
+    t.store.put_object_tagging(&t.a, "k", &[ObjectTag { key: "env".into(), value: "prod".into() }]).await.unwrap();
+    let direct = t.store.clone();
+    let store = S3Store::new(S3Config {
+        region: common::MINIO_REGION.into(),
+        endpoint: Some(tag_proxy::start(&common::minio_endpoint(), tag_proxy::DENIED).await),
+        access_key_id: common::MINIO_ACCESS_KEY.into(),
+        secret_access_key: common::MINIO_SECRET_KEY.into(),
+        addressing_style: "path".into(),
+    });
+    t.store = Arc::new(store.await.unwrap());
+
+    let mut told = lost_tags::subscribe();
+    let (out, _) = t.run(Go { keys: &["k"], ..go(Op::Move, (&t.acct, &t.a), (&t.acct2, &t.b, "in/")) }).await;
+    let seen: Vec<_> = std::iter::from_fn(|| told.try_recv().ok()).filter(|l| l.bucket == t.b).map(|l| l.key).collect();
+    let moved = (t.get(&t.a, "k").await, t.get(&t.b, "in/k").await);
+    t.store = direct;
+    t.done().await;
+    assert_eq!(counts(&out), (1, 0, 0), "{out:?}");
+    assert_eq!(moved, (None, Some(b"body".to_vec())));
+    assert_eq!(seen, ["in/k"]);
 }
