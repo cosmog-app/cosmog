@@ -572,8 +572,13 @@ export function ObjectBrowser(props: {
     scrollPending = true;
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        columnsScrollEl?.scrollTo({ left: columnsScrollEl.scrollWidth, behavior: "smooth" });
         scrollPending = false;
+        const el = columnsScrollEl;
+        if (!el) return;
+        const from = el.scrollLeft;
+        el.scrollTo({ left: el.scrollWidth, behavior: "smooth" });
+        // Android WebView sometimes drops the smooth scroll, leaving the old column on screen.
+        setTimeout(() => { if (el.scrollLeft === from) el.scrollLeft = el.scrollWidth; }, 600);
       });
     });
   }
