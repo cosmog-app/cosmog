@@ -71,8 +71,10 @@ async function editSheet(name: string, bytes: number[], find: string, value: str
   serve(bytes);
   dispose = render(() => createComponent(SheetPreview, { obj: obj(name, "", bytes.length) }), host);
   host.querySelector<HTMLButtonElement>(".preview-btn-inline")!.click();
-  await settle();
-  const editBtn = host.querySelector<HTMLButtonElement>(".sheet-modal-actions .btn-secondary");
+  const button = () => host.querySelector<HTMLButtonElement>(".sheet-modal-actions .btn-secondary");
+  // Parsing takes longer on a busy machine; still disabled after this means editing was refused.
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false), { timeout: 3000 }).catch(() => {});
+  const editBtn = button();
   if (!editBtn || editBtn.disabled) return null;
   editBtn.click();
   const cell = [...host.querySelectorAll("td")].find((c) => c.textContent === find)!;
@@ -120,6 +122,7 @@ describe("sheet editor save", () => {
     ws.addRow(["item", "qty"]);
     ws.addRow(["x", 5]);
     const saved = await editSheet("a.xlsx", [...new Uint8Array((await wb.xlsx.writeBuffer()) as ArrayBuffer)], "5", "7");
+    expect(saved, "editing was refused").not.toBeNull();
     const out = new ExcelJS.Workbook();
     await out.xlsx.load(new Uint8Array(saved!).buffer as ExcelJS.Buffer);
     expect(out.getWorksheet("S")!.getCell("B2").value).toBe(7);
